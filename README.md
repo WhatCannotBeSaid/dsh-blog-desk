@@ -35,8 +35,8 @@ when `<repoRoot>/src/content/posts` does not exist.
 ## Scope
 
 Writing, filling and publishing files. **Fill YAML** adds the front-matter fields
-a post is missing and never rewrites the ones it has: `title` from the first H1 or
-the filename, `published` from today, `description` from the first paragraph
+a post is missing and never rewrites the ones it has: `title` from the filename,
+`published` from today, `description` from the first paragraph
 (120 characters), `tags` from `#tag` in the body. The publish button runs the
 repository's own `check-posts` first and only then `publish-post`; a failure
 returns the full command output to the page. Editing is plain text with monospace
@@ -89,8 +89,7 @@ bundle patch 默认 `repoRoot: 'C:\Blog'`。要换仓库，改 `blog-desk` 这�
 
 ## 范围
 
-写、补、发。**补全 YAML** 只添加缺失字段，已有字段一律不动：`title` 取首行 H1
-（没有就用文件名），`published` 取当天，`description` 取首段前 120 字，`tags`
+写、补、发。**补全 YAML** 只添加缺失字段，已有字段一律不动：`title` 取文件名，`published` 取当天，`description` 取首段前 120 字，`tags`
 收集正文里的 `#tag`。发布按钮先跑仓库自己的 `check-posts`，通过后才跑 `publish-post`；
 失败时把命令的完整输出贴回面板。
 编辑是等宽纯文本，没有实时渲染预览——UnoCSS 主题的实时预览在 `astro dev` 下不可信。

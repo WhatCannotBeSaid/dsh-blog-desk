@@ -279,6 +279,11 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Lists show names without the Markdown suffix; the full path stays the key. */
+    function displayName(rel) {
+      return rel.replace(/\.md$/i, '')
+    }
+
     /** One request; a failed status carries the Host's own reason. */
     async function api(url, options) {
       const response = await fetch(url, options)
@@ -577,12 +582,13 @@ window.__ModuleLoader__.load({
                     },
                     post,
                   ),
+                  displayName(post),
                 ),
           ),
           h(
             'section',
             { className: 'bd-editor-wrap' },
-            current ? h('div', { className: 'bd-editor-head', title: current }, current) : null,
+            current ? h('div', { className: 'bd-editor-head', title: current }, displayName(current)) : null,
             h('textarea', {
               ref: editorRef,
               className: 'bd-editor',

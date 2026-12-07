@@ -192,8 +192,8 @@ async function handleFrontmatter(req, postsRoot) {
 }
 
 /**
- * The fill rules: `title` from the first H1 or the filename, `published` from
- * today, `description` from the first paragraph, `tags` from `#tag` in the body.
+ * The fill rules: `title` from the filename, `published` from today,
+ * `description` from the first paragraph, `tags` from `#tag` in the body.
  * A field that is already there is never touched.
  */
 function fillFrontmatter(content, stem) {
@@ -207,7 +207,7 @@ function fillFrontmatter(content, stem) {
   const additions = []
   const added = []
   if (!present.has('title')) {
-    additions.push(`title: ${yamlString(headingTitle(body) || stem)}`)
+    additions.push(`title: ${yamlString(stem)}`)
     added.push('title')
   }
   if (!present.has('published')) {
@@ -264,12 +264,6 @@ function splitFrontmatter(content) {
 /** Drop fenced code blocks so prose scanners do not read code as content. */
 function stripFenced(text) {
   return text.replace(/^[ \t]*(?:```|~~~)[^\n]*\n[\s\S]*?^[ \t]*(?:```|~~~)[^\n]*$/gm, '')
-}
-
-/** First `# heading` in the body, or '' when the post has none. */
-function headingTitle(body) {
-  const match = /^#[ \t]+(.+?)[ \t]*#*[ \t]*$/m.exec(stripFenced(body))
-  return match ? match[1].trim() : ''
 }
 
 /** First paragraph of the body, trimmed to the description budget. */
