@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "博客写作",
+    "description": "列出、打开并保存 Astro 博客 src/content/posts 下的 Markdown 文章，在对话旁边直接写稿。"
+  }
+}

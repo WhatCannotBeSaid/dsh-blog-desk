@@ -1,0 +1,13 @@
+# dsh-blog-desk — bundle patch layer.
+#
+# One loader entry. The package name is enough: the Host half is the package
+# root, and dsh-client-modules finds the browser half through the package's
+# `dsh.client` declaration.
+#
+# `repoRoot` is the only knob. Move the blog repository and change this line;
+# the code knows nothing about where it lives.
+- insert:
+    - id: blog-desk
+      name: dsh-blog-desk
+      config:
+        repoRoot: 'C:\Blog'

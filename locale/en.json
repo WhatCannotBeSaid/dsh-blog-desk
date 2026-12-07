@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Blog desk",
+    "description": "Lists, opens and saves the Markdown posts of an Astro blog checkout under src/content/posts, from a page beside the conversation."
+  }
+}

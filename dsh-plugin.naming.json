@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "policy": "dsh-plugin-naming/v1",
+  "plugin": {
+    "namespace": "whatcannotbesaid",
+    "name": "blog-desk",
+    "coordinate": "whatcannotbesaid/blog-desk",
+    "packageName": "dsh-blog-desk"
+  },
+  "names": {
+    "pluginNames": ["blog-desk"],
+    "loaderIds": ["blog-desk"],
+    "services": [],
+    "tools": [],
+    "commands": [],
+    "skills": [],
+    "skillProviders": [],
+    "events": [],
+    "settingsNamespaces": [],
+    "routes": [
+      { "kind": "exact", "path": "/blog-desk/posts" },
+      { "kind": "exact", "path": "/blog-desk/file" }
+    ]
+  }
+}
