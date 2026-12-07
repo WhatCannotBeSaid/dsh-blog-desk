@@ -130,11 +130,6 @@ window.__ModuleLoader__.load({
 }
 .bd-btn:hover:not(:disabled) { border-color: var(--dsw-alias-border-l2); }
 .bd-btn:disabled { opacity: 0.5; cursor: default; }
-.bd-btn--primary {
-  border-color: transparent;
-  background: var(--dsw-alias-brand-primary);
-  color: #fff;
-}
 .bd-bar {
   flex: 0 0 auto;
   display: flex;
@@ -524,7 +519,7 @@ window.__ModuleLoader__.load({
           h(
             'button',
             {
-              className: 'bd-btn bd-btn--primary',
+              className: 'bd-btn',
               disabled: busy || !current || !dirty,
               onClick: save,
             },
