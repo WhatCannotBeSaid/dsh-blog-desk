@@ -3,7 +3,8 @@
 A writing desk for an Astro blog, inside DeepSeek Harness. It adds one icon to the
 sidebar navigation and one page to the main column: the page lists the Markdown
 posts under `<repo>/src/content/posts`, opens one for editing, saves it with
-`Ctrl+S`, and creates new files.
+`Ctrl+S`, and creates new files. One button then validates the posts, commits them
+and pushes — the site build stays with the blog's own pipeline.
 
 The blog repository is a configuration value, not a code path. Nothing here
 knows where the checkout lives.
@@ -32,17 +33,19 @@ when `<repoRoot>/src/content/posts` does not exist.
 
 ## Scope
 
-This version writes files only. Publishing (`check-posts`, commit, push) is not
-part of it yet; front-matter filling is not either. Editing is plain text with
-monospace styling — no rendered preview, because a live preview of an UnoCSS
-theme is not trustworthy outside a real build.
+Writing and publishing files. The publish button runs the repository's own
+`check-posts` first and only then `publish-post`; a failure returns the full
+command output to the page. Front-matter filling is not part of this version.
+Editing is plain text with monospace styling — no rendered preview, because a live
+preview of an UnoCSS theme is not trustworthy outside a real build.
 
 ## Boundaries
 
-The browser half never touches the filesystem. Three Host routes under
-`/blog-desk` do the work: list, read, write. Each one resolves the requested
-path against `<repoRoot>/src/content/posts` and rejects anything that escapes
-it, and only `.md` files are listed or written.
+The browser half never touches the filesystem. Four Host routes under `/blog-desk`
+do the work: list, read, write and publish. Each file route resolves the requested
+path against `<repoRoot>/src/content/posts` and rejects anything that escapes it,
+and only `.md` files are listed or written. The publish route runs two fixed
+package scripts in the repository root — it accepts no command from the page.
 
 ## License
 
@@ -54,7 +57,7 @@ MIT.
 
 给 Astro 博客用的写作面板，装在 DeepSeek Harness 里。左栏导航区多一个图标，
 主区域多一页：列出 `<仓库根>/src/content/posts` 下的 Markdown 文章，点开即可编辑，
-`Ctrl+S` 保存，也能新建文件。
+`Ctrl+S` 保存，也能新建文件；一个「发布」按钮负责校验、提交与推送，构建仍交给博客自己的流水线。
 
 博客仓库位置是配置项，不是代码里的常量。
 
@@ -82,14 +85,15 @@ bundle patch 默认 `repoRoot: 'C:\Blog'`。要换仓库，改 `blog-desk` 这�
 
 ## 范围
 
-这一版只负责写文件。发布（`check-posts`、commit、push）和 front matter 补全都还没有。
+写文件与发布。发布按钮先跑仓库自己的 `check-posts`，通过后才跑 `publish-post`；
+失败时把命令的完整输出贴回面板。这一版不做 front matter 补全。
 编辑是等宽纯文本，没有实时渲染预览——UnoCSS 主题的实时预览在 `astro dev` 下不可信。
 
 ## 边界
 
-浏览器侧不碰文件系统。`/blog-desk` 下三条 Host 路由分别负责列出、读取、写入；
-每条都把请求路径解析到 `<仓库根>/src/content/posts` 内，越界一律拒绝，
-且只认 `.md`。
+浏览器侧不碰文件系统。`/blog-desk` 下四条 Host 路由分别负责列出、读取、写入、发布。
+文件路由都把请求路径解析到 `<仓库根>/src/content/posts` 内，越界一律拒绝，且只认 `.md`。
+发布路由只在仓库根跑两条固定的 package 脚本，不接受页面上传来的命令。
 
 ## 许可证
 

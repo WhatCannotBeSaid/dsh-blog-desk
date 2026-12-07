@@ -33,6 +33,11 @@ window.__ModuleLoader__.load({
         save: '保存',
         saved: '已保存',
         unsaved: '未保存',
+        publish: '发布',
+        publishing: '发布中…',
+        published: '已发布',
+        publishFailed: '发布失败',
+        close: '关闭',
         files: '文章',
         empty: 'src/content/posts 里还没有 Markdown 文件',
         pick: '从左栏选一篇文章，或先新建一个',
@@ -46,6 +51,11 @@ window.__ModuleLoader__.load({
         save: 'Save',
         saved: 'Saved',
         unsaved: 'Unsaved',
+        publish: 'Publish',
+        publishing: 'Publishing…',
+        published: 'Published',
+        publishFailed: 'Publish failed',
+        close: 'Close',
         files: 'Posts',
         empty: 'No Markdown files under src/content/posts yet',
         pick: 'Pick a post from the left, or create one first',
@@ -184,6 +194,66 @@ window.__ModuleLoader__.load({
   tab-size: 2;
 }
 .bd-editor::placeholder { color: var(--dsw-alias-state-idle-primary); }
+.bd-out {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  max-height: 42%;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-1);
+}
+.bd-out__head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 8px 2px 16px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+.bd-out.is-error .bd-out__head { color: var(--dsw-alias-state-error-primary); }
+.bd-out__close {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.bd-out__close:hover { background: var(--dsw-alias-bg-layer-2); }
+.bd-out__urls {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 16px 4px;
+  font-size: 12px;
+}
+.bd-out__urls a {
+  color: var(--dsw-alias-brand-primary);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bd-out__urls a:hover { text-decoration: underline; }
+.bd-out__log {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 16px 8px;
+  overflow: auto;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 `
 
     function makeT(localeSvc) {
@@ -230,7 +300,17 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       const [status, setStatus] = useState({ tone: '', text: '' })
       const [newName, setNewName] = useState('')
+      const [publishing, setPublishing] = useState(false)
+      const [publishResult, setPublishResult] = useState(null)
       const editorRef = useRef(null)
+      const logRef = useRef(null)
+      // Refs keep the mount-time restore from re-running whenever an edit flips
+      // `dirty`: a reactive `openFile` in that effect would reload the file from
+      // disk and throw the keystrokes away.
+      const dirtyRef = useRef(false)
+      dirtyRef.current = dirty
+      const contentRef = useRef(content)
+      contentRef.current = content
 
       const refresh = useCallback(async () => {
         const data = await api(`${API}/posts`)
@@ -239,45 +319,72 @@ window.__ModuleLoader__.load({
         return data.posts
       }, [])
 
-      const openFile = useCallback(
-        async (rel, force) => {
-          if (!force && dirty && !window.confirm(t('confirmDiscard'))) return
-          try {
-            setBusy(true)
-            const data = await api(`${API}/file?path=${encodeURIComponent(rel)}`)
-            setCurrent(data.path)
-            setContent(data.content)
-            setDirty(false)
-            setStatus({ tone: '', text: '' })
-            window.localStorage.setItem(LAST_KEY, data.path)
-            if (editorRef.current) editorRef.current.focus()
-          } catch (error) {
-            setStatus({ tone: 'error', text: error.message })
-          } finally {
-            setBusy(false)
-          }
-        },
-        [dirty, t],
-      )
-
-      const save = useCallback(async () => {
-        if (!current) return
+      const openFile = useCallback(async (rel, force) => {
+        if (!force && dirtyRef.current && !window.confirm(t('confirmDiscard'))) return
         try {
           setBusy(true)
-          await api(`${API}/file`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ path: current, content }),
-          })
+          const data = await api(`${API}/file?path=${encodeURIComponent(rel)}`)
+          setCurrent(data.path)
+          setContent(data.content)
           setDirty(false)
-          setStatus({ tone: 'ok', text: `${t('saved')} · ${new Date().toLocaleTimeString()}` })
-          await refresh()
+          setStatus({ tone: '', text: '' })
+          setPublishResult(null)
+          window.localStorage.setItem(LAST_KEY, data.path)
+          if (editorRef.current) editorRef.current.focus()
         } catch (error) {
           setStatus({ tone: 'error', text: error.message })
         } finally {
           setBusy(false)
         }
+      }, [t])
+
+      const save = useCallback(async () => {
+        if (!current) return false
+        const submitted = content
+        try {
+          setBusy(true)
+          await api(`${API}/file`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ path: current, content: submitted }),
+          })
+          // Only what was sent is on disk; typing during the request keeps it dirty.
+          setDirty(contentRef.current !== submitted)
+          setStatus({ tone: 'ok', text: `${t('saved')} · ${new Date().toLocaleTimeString()}` })
+          await refresh()
+          return true
+        } catch (error) {
+          setStatus({ tone: 'error', text: error.message })
+          return false
+        } finally {
+          setBusy(false)
+        }
       }, [content, current, refresh, t])
+
+      const publish = useCallback(async () => {
+        if (!current || publishing) return
+        // Publish what is on screen: save first, and stop when that fails.
+        if (dirty && !(await save())) return
+        setPublishing(true)
+        setPublishResult(null)
+        try {
+          const data = await api(`${API}/publish`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+          })
+          setPublishResult(data)
+          setStatus({
+            tone: data.ok ? 'ok' : 'error',
+            text: data.ok ? t('published') : t('publishFailed'),
+          })
+        } catch (error) {
+          setPublishResult({ ok: false, output: error.message, urls: [] })
+          setStatus({ tone: 'error', text: t('publishFailed') })
+        } finally {
+          setPublishing(false)
+        }
+      }, [current, dirty, publishing, save, t])
 
       const createFile = useCallback(async () => {
         const raw = newName.trim()
@@ -317,6 +424,11 @@ window.__ModuleLoader__.load({
           alive = false
         }
       }, [openFile, refresh])
+
+      useEffect(() => {
+        const log = logRef.current
+        if (log) log.scrollTop = log.scrollHeight
+      }, [publishResult])
 
       function onKeyDown(event) {
         const key = String(event.key || '').toLowerCase()
@@ -358,6 +470,15 @@ window.__ModuleLoader__.load({
               onClick: save,
             },
             t('save'),
+          ),
+          h(
+            'button',
+            {
+              className: 'bd-btn',
+              disabled: busy || publishing || !current,
+              onClick: publish,
+            },
+            publishing ? t('publishing') : t('publish'),
           ),
         ),
       ]
@@ -415,6 +536,44 @@ window.__ModuleLoader__.load({
           ),
         ),
       )
+
+      if (publishResult) {
+        const urls = Array.isArray(publishResult.urls) ? publishResult.urls : []
+        children.push(
+          h(
+            'div',
+            { className: `bd-out${publishResult.ok ? '' : ' is-error'}` },
+            h(
+              'div',
+              { className: 'bd-out__head' },
+              h('span', null, publishResult.ok ? t('published') : t('publishFailed')),
+              h(
+                'button',
+                {
+                  className: 'bd-out__close',
+                  'aria-label': t('close'),
+                  onClick: () => setPublishResult(null),
+                },
+                '×',
+              ),
+            ),
+            urls.length > 0
+              ? h(
+                  'div',
+                  { className: 'bd-out__urls' },
+                  urls.map((url) =>
+                    h(
+                      'a',
+                      { key: url, href: url, target: '_blank', rel: 'noreferrer noopener' },
+                      url,
+                    ),
+                  ),
+                )
+              : null,
+            h('pre', { ref: logRef, className: 'bd-out__log' }, publishResult.output || ''),
+          ),
+        )
+      }
 
       return h('div', { className: 'bd-root', onKeyDown }, ...children)
     }

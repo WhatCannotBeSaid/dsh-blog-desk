@@ -10,6 +10,8 @@
  */
 import fs from 'node:fs/promises'
 import { statSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { StringDecoder } from 'node:string_decoder'
 import path from 'node:path'
 
 export const name = 'blog-desk'
@@ -21,6 +23,10 @@ const DEFAULT_REPO_ROOT = 'C:\\Blog'
 const POSTS_SUBPATH = ['src', 'content', 'posts']
 /** Same cap for one request body and for one saved file. */
 const MAX_BODY_BYTES = 4 * 1024 * 1024
+/** One command may run this long before it is killed. */
+const STAGE_TIMEOUT_MS = 5 * 60 * 1000
+/** How much command output is kept; the tail is what carries the error. */
+const MAX_OUTPUT_BYTES = 256 * 1024
 
 export function apply(ctx, config) {
   const webServer = ctx.get('webServer')
@@ -42,6 +48,19 @@ export function apply(ctx, config) {
     )
   }
 
+  // One publish at a time: two runs would interleave git add/commit/push in
+  // the same worktree.
+  let publishing = false
+  const publishOnce = async (req) => {
+    if (publishing) throw httpError(409, '已有发布在进行')
+    publishing = true
+    try {
+      return await handlePublish(req, repoRoot)
+    } finally {
+      publishing = false
+    }
+  }
+
   const routes = [
     {
       kind: 'exact',
@@ -52,6 +71,11 @@ export function apply(ctx, config) {
       kind: 'exact',
       path: '/blog-desk/file',
       handler: (req, res) => run(res, () => handleFile(req, postsRoot)),
+    },
+    {
+      kind: 'exact',
+      path: '/blog-desk/publish',
+      handler: (req, res) => run(res, () => publishOnce(req)),
     },
   ]
   const disposers = routes.map((route) => webServer.register(route))
@@ -79,16 +103,117 @@ async function handleFile(req, postsRoot) {
     return readPost(postsRoot, url.searchParams.get('path'))
   }
   if (method !== 'POST') throw httpError(405, '不支持的方法')
+  assertSameOrigin(req)
+  assertJson(req)
 
   let payload
   try {
     payload = JSON.parse(await readBody(req))
-  } catch {
+  } catch (error) {
+    if (error && error.status) throw error
     throw httpError(400, '请求体必须是 JSON')
   }
   if (!payload || typeof payload !== 'object') throw httpError(400, '请求体必须是 JSON 对象')
   if (typeof payload.content !== 'string') throw httpError(400, '缺少 content')
   return writePost(postsRoot, payload.path, payload.content, payload.create === true)
+}
+
+/**
+ * Validate, then publish. The order is the point: `check-posts` must pass
+ * before `publish-post` runs, and a failure returns the command's own output
+ * instead of a summary of it. `checkOnly` runs only the check.
+ */
+async function handlePublish(req, repoRoot) {
+  const method = String(req.method || 'GET').toUpperCase()
+  if (method !== 'POST') throw httpError(405, '不支持的方法')
+  assertSameOrigin(req)
+  assertJson(req)
+
+  const raw = (await readBody(req)).trim()
+  let payload = {}
+  if (raw) {
+    try {
+      payload = JSON.parse(raw)
+    } catch {
+      throw httpError(400, '请求体必须是 JSON')
+    }
+  }
+  if (!payload || typeof payload !== 'object') throw httpError(400, '请求体必须是 JSON 对象')
+
+  const check = await runScript(repoRoot, 'check-posts')
+  if (!check.ok) return { ok: false, stage: 'check', output: check.output, urls: [] }
+  if (payload.checkOnly === true) return { ok: true, stage: 'check', output: check.output, urls: [] }
+
+  const publish = await runScript(repoRoot, 'publish-post')
+  return { ok: publish.ok, stage: 'publish', output: publish.output, urls: extractUrls(publish.output) }
+}
+
+/**
+ * Run one fixed package script in the blog repository.
+ *
+ * `2>&1` goes through the shell so stderr and stdout share one stream and keep
+ * their order; the panel shows that stream verbatim on failure.
+ */
+function runScript(repoRoot, script) {
+  return new Promise((resolve) => {
+    const child = spawn(`pnpm run ${script} 2>&1`, { cwd: repoRoot, shell: true, windowsHide: true })
+    const decoder = new StringDecoder('utf8')
+    let output = ''
+    let size = 0
+    let done = false
+    let timedOut = false
+    let timer = null
+
+    const settle = (ok) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      resolve({ ok, output: stripAnsi(output) })
+    }
+
+    // A timeout kills the whole process tree, then waits for `close` so the
+    // repository is not still busy when the route answers.
+    timer = setTimeout(() => {
+      timedOut = true
+      killTree(child)
+      setTimeout(() => settle(false), 10000)
+    }, STAGE_TIMEOUT_MS)
+
+    child.stdout.on('data', (chunk) => {
+      if (size >= MAX_OUTPUT_BYTES) return
+      size += chunk.length
+      output += decoder.write(chunk)
+      if (size >= MAX_OUTPUT_BYTES) output += '\n[blog-desk] 输出过长，已截断'
+    })
+    child.on('error', (error) => {
+      output += `\n[blog-desk] 启动失败：${error.message}`
+      settle(false)
+    })
+    child.on('close', (code) => {
+      output += decoder.end()
+      if (timedOut) output += `\n[blog-desk] ${script} 超过 ${STAGE_TIMEOUT_MS / 60000} 分钟，已中止`
+      settle(!timedOut && code === 0)
+    })
+  })
+}
+
+/** `shell: true` makes the child cmd.exe; killing only it leaves pnpm alive. */
+function killTree(child) {
+  if (process.platform === 'win32' && child.pid) {
+    spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true })
+    return
+  }
+  child.kill()
+}
+
+/** The online addresses the publish script prints, one per published post. */
+function extractUrls(output) {
+  const matches = output.match(/https?:\/\/[^\s"'<>）)]+\/posts\/[^\s"'<>）)]*/g) || []
+  return [...new Set(matches)]
+}
+
+function stripAnsi(text) {
+  return text.replace(/\u001B\[[0-9;]*m/g, '')
 }
 
 async function listPosts(postsRoot) {
@@ -139,6 +264,8 @@ async function writePost(postsRoot, rel, content, createOnly) {
 
 /** Resolve one browser-supplied path, or refuse it. */
 function resolvePost(postsRoot, rel) {
+  // ponytail: lexical check only; a symlink already inside posts is not caught.
+  // Single-user local checkout, and the posts tree is the user's own.
   if (typeof rel !== 'string' || !rel.trim()) throw httpError(400, '缺少文件路径')
   if (rel.includes('\0')) throw httpError(400, '非法文件路径')
   const abs = path.resolve(postsRoot, rel)
@@ -158,16 +285,23 @@ function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = []
     let size = 0
+    let oversized = false
     req.on('data', (chunk) => {
+      if (oversized) return
       size += chunk.length
       if (size > MAX_BODY_BYTES) {
-        reject(httpError(413, '请求体超过 4 MiB'))
-        req.destroy()
+        // Drain the rest instead of destroying the socket: a response sent
+        // before the body ends shows up in the browser as a failed fetch.
+        oversized = true
+        chunks.length = 0
         return
       }
       chunks.push(chunk)
     })
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('end', () => {
+      if (oversized) reject(httpError(413, '请求体超过 4 MiB'))
+      else resolve(Buffer.concat(chunks).toString('utf8'))
+    })
     req.on('error', reject)
   })
 }
@@ -186,4 +320,21 @@ function httpError(status, message) {
   const error = new Error(message)
   error.status = status
   return error
+}
+
+/**
+ * Refuse writes that do not come from the page itself.
+ *
+ * Browsers attach `Sec-Fetch-Site` to every request; a missing header means a
+ * direct HTTP client (local tooling), which this plugin trusts.
+ */
+function assertSameOrigin(req) {
+  const site = String((req.headers && req.headers['sec-fetch-site']) || '')
+  if (site && site !== 'same-origin' && site !== 'none') throw httpError(403, '只接受同源请求')
+}
+
+/** `application/json` cannot be sent cross-origin without a CORS preflight. */
+function assertJson(req) {
+  const type = String((req.headers && req.headers['content-type']) || '').toLowerCase()
+  if (!type.includes('application/json')) throw httpError(415, '请求体必须是 application/json')
 }
