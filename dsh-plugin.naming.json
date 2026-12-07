@@ -20,7 +20,8 @@
     "routes": [
       { "kind": "exact", "path": "/blog-desk/posts" },
       { "kind": "exact", "path": "/blog-desk/file" },
-      { "kind": "exact", "path": "/blog-desk/publish" }
+      { "kind": "exact", "path": "/blog-desk/publish" },
+      { "kind": "exact", "path": "/blog-desk/frontmatter" }
     ]
   }
 }

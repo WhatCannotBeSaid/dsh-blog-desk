@@ -28,6 +28,9 @@ const STAGE_TIMEOUT_MS = 5 * 60 * 1000
 /** How much command output is kept; the tail is what carries the error. */
 const MAX_OUTPUT_BYTES = 256 * 1024
 
+/** How much of the first paragraph becomes `description`. */
+const DESCRIPTION_CHARS = 120
+
 export function apply(ctx, config) {
   const webServer = ctx.get('webServer')
   // A non-web profile has no server; the loader entry still counts as activated.
@@ -76,6 +79,11 @@ export function apply(ctx, config) {
       kind: 'exact',
       path: '/blog-desk/publish',
       handler: (req, res) => run(res, () => publishOnce(req)),
+    },
+    {
+      kind: 'exact',
+      path: '/blog-desk/frontmatter',
+      handler: (req, res) => run(res, () => handleFrontmatter(req, postsRoot)),
     },
   ]
   const disposers = routes.map((route) => webServer.register(route))
@@ -146,6 +154,186 @@ async function handlePublish(req, repoRoot) {
 
   const publish = await runScript(repoRoot, 'publish-post')
   return { ok: publish.ok, stage: 'publish', output: publish.output, urls: extractUrls(publish.output) }
+}
+
+/**
+ * Add the front-matter fields a post is missing. Existing fields are kept
+ * byte for byte; only absent keys are appended, so a hand-written file is never
+ * restyled by the fill.
+ */
+async function handleFrontmatter(req, postsRoot) {
+  const method = String(req.method || 'GET').toUpperCase()
+  if (method !== 'POST') throw httpError(405, '不支持的方法')
+  assertSameOrigin(req)
+  assertJson(req)
+
+  let payload
+  try {
+    payload = JSON.parse(await readBody(req))
+  } catch (error) {
+    if (error && error.status) throw error
+    throw httpError(400, '请求体必须是 JSON')
+  }
+  if (!payload || typeof payload.path !== 'string') throw httpError(400, '缺少文件路径')
+
+  const abs = resolvePost(postsRoot, payload.path)
+  let content
+  try {
+    content = await fs.readFile(abs, 'utf8')
+  } catch (error) {
+    if (error.code === 'ENOENT') throw httpError(404, `文件不存在：${payload.path}`)
+    throw error
+  }
+
+  const stem = path.basename(abs, path.extname(abs))
+  const filled = fillFrontmatter(content, stem)
+  if (filled.added.length > 0) await fs.writeFile(abs, filled.content, 'utf8')
+  return { path: toRelative(postsRoot, abs), added: filled.added, content: filled.content }
+}
+
+/**
+ * The fill rules: `title` from the first H1 or the filename, `published` from
+ * today, `description` from the first paragraph, `tags` from `#tag` in the body.
+ * A field that is already there is never touched.
+ */
+function fillFrontmatter(content, stem) {
+  const { front, body, bom } = splitFrontmatter(content)
+  const present = new Set()
+  for (const line of front ? front.split(/\r?\n/) : []) {
+    const key = /^([A-Za-z_][\w-]*)\s*:/.exec(line)
+    if (key) present.add(key[1])
+  }
+
+  const additions = []
+  const added = []
+  if (!present.has('title')) {
+    additions.push(`title: ${yamlString(headingTitle(body) || stem)}`)
+    added.push('title')
+  }
+  if (!present.has('published')) {
+    additions.push(`published: ${localDate(new Date())}`)
+    added.push('published')
+  }
+  if (!present.has('description')) {
+    const description = firstParagraph(body)
+    if (description) {
+      additions.push(`description: ${yamlString(description)}`)
+      added.push('description')
+    }
+  }
+  if (!present.has('tags')) {
+    const tags = bodyTags(body)
+    if (tags.length > 0) {
+      additions.push(`tags:\n${tags.map((tag) => `  - ${yamlString(tag)}`).join('\n')}`)
+      added.push('tags')
+    }
+  }
+  if (added.length === 0) return { content, added }
+
+  const block = additions.join('\n')
+  if (front === null) return { content: `${bom}---\n${block}\n---\n\n${content.slice(bom.length)}`, added }
+  return { content: `${bom}---\n${front ? `${front}\n` : ''}${block}\n---\n${body}`, added }
+}
+
+/**
+ * Split a leading front-matter block from the body. `front` is null when the
+ * file has none; otherwise it is the text between the delimiters, without the
+ * delimiters themselves. A byte-order mark or blank lines before the opening
+ * `---` still count as the same block — reading them as body would leave the
+ * original front matter in the prose and orphan its fields.
+ */
+function splitFrontmatter(content) {
+  const bom = content.startsWith('\uFEFF') ? '\uFEFF' : ''
+  let text = bom ? content.slice(1) : content
+  const lead = /^(?:[ \t]*\r?\n)+/.exec(text)
+  if (lead) text = text.slice(lead[0].length)
+
+  if (!text.startsWith('---')) return { front: null, body: content, bom }
+  const firstBreak = text.indexOf('\n')
+  if (firstBreak === -1) return { front: null, body: content, bom }
+  const close = text.indexOf('\n---', firstBreak)
+  if (close === -1) return { front: null, body: content, bom }
+
+  const front = text.slice(firstBreak + 1, close).replace(/\r\n/g, '\n')
+  let body = text.slice(close + 4)
+  if (body.startsWith('\r\n')) body = body.slice(2)
+  else if (body.startsWith('\n')) body = body.slice(1)
+  return { front, body, bom }
+}
+
+/** Drop fenced code blocks so prose scanners do not read code as content. */
+function stripFenced(text) {
+  return text.replace(/^[ \t]*(?:```|~~~)[^\n]*\n[\s\S]*?^[ \t]*(?:```|~~~)[^\n]*$/gm, '')
+}
+
+/** First `# heading` in the body, or '' when the post has none. */
+function headingTitle(body) {
+  const match = /^#[ \t]+(.+?)[ \t]*#*[ \t]*$/m.exec(stripFenced(body))
+  return match ? match[1].trim() : ''
+}
+
+/** First paragraph of the body, trimmed to the description budget. */
+function firstParagraph(body) {
+  const parts = []
+  let fenced = false
+  let collecting = false
+  for (const line of body.split(/\r?\n/)) {
+    const text = line.trim()
+    if (/^(```|~~~)/.test(text)) {
+      fenced = !fenced
+      continue
+    }
+    if (fenced) continue
+    if (!text) {
+      if (collecting) break
+      continue
+    }
+    if (!collecting) {
+      // A heading, quote, list, table, HTML or image line is not a paragraph.
+      if (/^(#|>|[-*+][ \t]|\d+[.)][ \t]|\||<|!\[|---)/.test(text)) continue
+      collecting = true
+    } else if (/^(#|>|[-*+][ \t]|\d+[.)][ \t]|\||<)/.test(text)) {
+      break
+    }
+    parts.push(text)
+  }
+  return plainText(parts.join(' ')).slice(0, DESCRIPTION_CHARS)
+}
+
+/** Inline Markdown out of a line of prose. */
+function plainText(text) {
+  return text
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/[*_~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** `#tag` occurrences in prose, code blocks excluded, first spelling wins. */
+function bodyTags(body) {
+  const text = stripFenced(body).replace(/`[^`\n]*`/g, '')
+  const tags = []
+  const seen = new Set()
+  for (const match of text.matchAll(/(?:^|\s)#([\p{L}\p{N}_-]+)/gu)) {
+    if (seen.has(match[1])) continue
+    seen.add(match[1])
+    tags.push(match[1])
+  }
+  return tags
+}
+
+/** A JSON string is a valid YAML double-quoted scalar. */
+function yamlString(value) {
+  return JSON.stringify(String(value))
+}
+
+/** Local calendar date; `published` must stay an unquoted YAML date. */
+function localDate(date) {
+  const pad = (value) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 /**

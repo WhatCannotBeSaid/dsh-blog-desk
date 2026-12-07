@@ -37,6 +37,10 @@ window.__ModuleLoader__.load({
         publishing: '发布中…',
         published: '已发布',
         publishFailed: '发布失败',
+        fill: '补全 YAML',
+        filled: '已补全',
+        fillNothing: '没有需要补的字段',
+        fillStale: '内容刚改动过，请再点一次',
         close: '关闭',
         files: '文章',
         empty: 'src/content/posts 里还没有 Markdown 文件',
@@ -55,6 +59,10 @@ window.__ModuleLoader__.load({
         publishing: 'Publishing…',
         published: 'Published',
         publishFailed: 'Publish failed',
+        fill: 'Fill YAML',
+        filled: 'Filled',
+        fillNothing: 'Nothing to fill',
+        fillStale: 'Content changed, try again',
         close: 'Close',
         files: 'Posts',
         empty: 'No Markdown files under src/content/posts yet',
@@ -311,6 +319,9 @@ window.__ModuleLoader__.load({
       dirtyRef.current = dirty
       const contentRef = useRef(content)
       contentRef.current = content
+      // One write at a time: save, open, fill and publish must not interleave on
+      // the Host side, where each one reads and writes the same file or repo.
+      const lockRef = useRef(false)
 
       const refresh = useCallback(async () => {
         const data = await api(`${API}/posts`)
@@ -320,7 +331,9 @@ window.__ModuleLoader__.load({
       }, [])
 
       const openFile = useCallback(async (rel, force) => {
+        if (lockRef.current) return
         if (!force && dirtyRef.current && !window.confirm(t('confirmDiscard'))) return
+        lockRef.current = true
         try {
           setBusy(true)
           const data = await api(`${API}/file?path=${encodeURIComponent(rel)}`)
@@ -334,12 +347,14 @@ window.__ModuleLoader__.load({
         } catch (error) {
           setStatus({ tone: 'error', text: error.message })
         } finally {
+          lockRef.current = false
           setBusy(false)
         }
       }, [t])
 
       const save = useCallback(async () => {
-        if (!current) return false
+        if (!current || lockRef.current) return false
+        lockRef.current = true
         const submitted = content
         try {
           setBusy(true)
@@ -357,14 +372,57 @@ window.__ModuleLoader__.load({
           setStatus({ tone: 'error', text: error.message })
           return false
         } finally {
+          lockRef.current = false
           setBusy(false)
         }
       }, [content, current, refresh, t])
 
+      const fill = useCallback(async () => {
+        if (!current || lockRef.current) return
+        const submitted = content
+        if (dirty && !(await save())) return
+        // The route reads the file from disk; edits typed during the save are
+        // not there, so filling now would overwrite them.
+        if (contentRef.current !== submitted) {
+          setStatus({ tone: 'error', text: t('fillStale') })
+          return
+        }
+        if (lockRef.current) return
+        lockRef.current = true
+        try {
+          setBusy(true)
+          const data = await api(`${API}/frontmatter`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ path: current }),
+          })
+          // Same guard after the round trip: keystrokes that arrived meanwhile
+          // are not in the file the Host rewrote.
+          if (contentRef.current !== submitted) {
+            setStatus({ tone: 'error', text: t('fillStale') })
+            return
+          }
+          setContent(data.content)
+          setDirty(false)
+          setPublishResult(null)
+          setStatus({
+            tone: 'ok',
+            text: data.added.length > 0 ? `${t('filled')} · ${data.added.join(', ')}` : t('fillNothing'),
+          })
+        } catch (error) {
+          setStatus({ tone: 'error', text: error.message })
+        } finally {
+          lockRef.current = false
+          setBusy(false)
+        }
+      }, [content, current, dirty, save, t])
+
       const publish = useCallback(async () => {
-        if (!current || publishing) return
+        if (!current || publishing || lockRef.current) return
         // Publish what is on screen: save first, and stop when that fails.
         if (dirty && !(await save())) return
+        if (lockRef.current) return
+        lockRef.current = true
         setPublishing(true)
         setPublishResult(null)
         try {
@@ -382,6 +440,7 @@ window.__ModuleLoader__.load({
           setPublishResult({ ok: false, output: error.message, urls: [] })
           setStatus({ tone: 'error', text: t('publishFailed') })
         } finally {
+          lockRef.current = false
           setPublishing(false)
         }
       }, [current, dirty, publishing, save, t])
@@ -475,6 +534,15 @@ window.__ModuleLoader__.load({
             'button',
             {
               className: 'bd-btn',
+              disabled: busy || !current,
+              onClick: fill,
+            },
+            t('fill'),
+          ),
+          h(
+            'button',
+            {
+              className: 'bd-btn',
               disabled: busy || publishing || !current,
               onClick: publish,
             },
@@ -525,6 +593,7 @@ window.__ModuleLoader__.load({
               className: 'bd-editor',
               value: content,
               disabled: !current,
+              readOnly: busy,
               spellCheck: false,
               placeholder: t('pick'),
               'aria-label': t('title'),
