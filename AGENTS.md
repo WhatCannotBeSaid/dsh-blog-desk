@@ -75,7 +75,7 @@ slots.inject("sidebar.panellist", () => slots.register({
 
 ### M3 规则填 YAML
 
-- 缺 `title` 用首行 H1 或文件名；缺 `published` 用当天 `YYYY-MM-DD`；`description` 取首段前 N 字；正文里的 `#tag` 收集为 `tags`。
+- `title` 取文件名；缺 `published` 用当天 `YYYY-MM-DD`；`description` 取首段前 N 字；正文里的 `#tag` 收集为 `tags`。
 - 只补缺失字段，已有字段一律不动。
 - 验收：给一个无 front matter 的文件，填完后 `pnpm check-posts` 通过。
 
