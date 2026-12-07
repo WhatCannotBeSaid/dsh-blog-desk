@@ -85,6 +85,11 @@ export function apply(ctx, config) {
       path: '/blog-desk/frontmatter',
       handler: (req, res) => run(res, () => handleFrontmatter(req, postsRoot)),
     },
+    {
+      kind: 'exact',
+      path: '/blog-desk/rename',
+      handler: (req, res) => run(res, () => handleRename(req, postsRoot)),
+    },
   ]
   const disposers = routes.map((route) => webServer.register(route))
   ctx.effect(() => () => {
@@ -189,6 +194,77 @@ async function handleFrontmatter(req, postsRoot) {
   const filled = fillFrontmatter(content, stem)
   if (filled.added.length > 0) await fs.writeFile(abs, filled.content, 'utf8')
   return { path: toRelative(postsRoot, abs), added: filled.added, content: filled.content }
+}
+
+/**
+ * Rename a post inside its own folder and set its `title` to the new name.
+ *
+ * The filename is the source of truth: the title is derived from it, so this is
+ * the one place that may overwrite a hand-written title.
+ */
+async function handleRename(req, postsRoot) {
+  const method = String(req.method || 'GET').toUpperCase()
+  if (method !== 'POST') throw httpError(405, '不支持的方法')
+  assertSameOrigin(req)
+  assertJson(req)
+
+  let payload
+  try {
+    payload = JSON.parse(await readBody(req))
+  } catch (error) {
+    if (error && error.status) throw error
+    throw httpError(400, '请求体必须是 JSON')
+  }
+  if (!payload || typeof payload.path !== 'string') throw httpError(400, '缺少文件路径')
+
+  const from = resolvePost(postsRoot, payload.path)
+  const name = postFileName(payload.name)
+  const to = path.join(path.dirname(from), `${name}.md`)
+
+  if (to !== from) {
+    let exists = true
+    try {
+      await fs.access(to)
+    } catch {
+      exists = false
+    }
+    if (exists) throw httpError(409, `文件已存在：${toRelative(postsRoot, to)}`)
+    await fs.rename(from, to)
+  }
+
+  const content = await fs.readFile(to, 'utf8')
+  const titled = setFrontmatterField(content, 'title', `title: ${yamlString(name)}`)
+  if (titled !== content) await fs.writeFile(to, titled, 'utf8')
+  return { path: toRelative(postsRoot, to), content: titled }
+}
+
+/** One filename segment: no separators, no Windows-illegal characters. */
+function postFileName(value) {
+  if (typeof value !== 'string') throw httpError(400, '缺少文件名')
+  const name = value.trim().replace(/\.md$/i, '').trim()
+  if (!name) throw httpError(400, '文件名不能为空')
+  if (name.length > 120) throw httpError(400, '文件名不能超过 120 个字符')
+  if (/[\\/:*?"<>|]/.test(name)) throw httpError(400, '文件名不能包含 \\ / : * ? " < > |')
+  if (/^[.\s]|[.\s]$/.test(name)) throw httpError(400, '文件名不能以空格或点开头或结尾')
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name)) throw httpError(400, '这是 Windows 保留文件名')
+  return name
+}
+
+/** Replace one top-level key in the front matter, or append it. */
+function setFrontmatterField(content, key, yaml) {
+  const { front, body, bom } = splitFrontmatter(content)
+  if (front === null) return content
+  const lines = front.split('\n')
+  const keyRe = new RegExp(`^${key}[ \\t]*:`)
+  const start = lines.findIndex((line) => keyRe.test(line))
+  const block = yaml.split('\n')
+  if (start === -1) {
+    return `${bom}---\n${front ? `${front}\n` : ''}${block.join('\n')}\n---\n${body}`
+  }
+  let end = start + 1
+  while (end < lines.length && !/^[A-Za-z_][\w-]*[ \t]*:/.test(lines[end])) end += 1
+  const next = [...lines.slice(0, start), ...block, ...lines.slice(end)]
+  return `${bom}---\n${next.join('\n')}\n---\n${body}`
 }
 
 /**

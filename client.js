@@ -49,6 +49,8 @@ window.__ModuleLoader__.load({
         fillFirst: '先点「补全 YAML」补出 front matter，再用表单编辑',
         formView: '表单',
         sourceView: '源码',
+        fileName: '文件名',
+        renamed: '已重命名',
         close: '关闭',
         files: '文章',
         empty: 'src/content/posts 里还没有 Markdown 文件',
@@ -79,6 +81,8 @@ window.__ModuleLoader__.load({
         fillFirst: 'Fill YAML first to get front matter, then use the form',
         formView: 'Form',
         sourceView: 'Source',
+        fileName: 'File name',
+        renamed: 'Renamed',
         close: 'Close',
         files: 'Posts',
         empty: 'No Markdown files under src/content/posts yet',
@@ -233,13 +237,21 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
 }
-.bd-editor-head__path {
+.bd-name {
+  flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
   font-family: var(--dsw-font-mono);
+  font-size: 12px;
+  outline: none;
 }
+.bd-name:hover { border-color: var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); }
+.bd-name:focus { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-base); }
 .bd-view {
   flex: 0 0 auto;
   display: flex;
@@ -362,6 +374,11 @@ window.__ModuleLoader__.load({
     /** Lists show names without the Markdown suffix; the full path stays the key. */
     function displayName(rel) {
       return rel.replace(/\.md$/i, '')
+    }
+
+    /** The editable name is one segment: the file stays in its folder. */
+    function baseName(rel) {
+      return displayName(rel).split('/').pop()
     }
 
     // #region front matter helpers (exercised by tools/check-client.mjs)
@@ -498,6 +515,8 @@ window.__ModuleLoader__.load({
       // The form owns the front matter; the source box shows the body only,
       // while the source view still exposes the whole file for hand edits.
       const [view, setView] = useState('form')
+      // The editable file name; the title is derived from it, never typed.
+      const [nameText, setNameText] = useState('')
       const editorRef = useRef(null)
       const logRef = useRef(null)
       // Refs keep the mount-time restore from re-running whenever an edit flips
@@ -543,7 +562,8 @@ window.__ModuleLoader__.load({
       const save = useCallback(async () => {
         if (!current || lockRef.current) return false
         lockRef.current = true
-        const submitted = content
+        // The title is derived from the file name: saving keeps the two equal.
+        const submitted = bdWriteField(content, 'title', `title: ${bdString(baseName(current))}`)
         try {
           setBusy(true)
           await api(`${API}/file`, {
@@ -553,6 +573,7 @@ window.__ModuleLoader__.load({
           })
           // Only what was sent is on disk; typing during the request keeps it dirty.
           setDirty(contentRef.current !== submitted)
+          if (contentRef.current === submitted) setContent(submitted)
           setStatus({ tone: 'ok', text: `${t('saved')} · ${new Date().toLocaleTimeString()}` })
           await refresh()
           return true
@@ -605,6 +626,39 @@ window.__ModuleLoader__.load({
         }
       }, [content, current, dirty, save, t])
 
+      const commitRename = useCallback(async () => {
+        if (!current || lockRef.current) return
+        const name = nameText.trim()
+        if (name === baseName(current)) return
+        if (dirty && !(await save())) {
+          setNameText(baseName(current))
+          return
+        }
+        if (lockRef.current) return
+        lockRef.current = true
+        try {
+          setBusy(true)
+          const data = await api(`${API}/rename`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ path: current, name }),
+          })
+          setCurrent(data.path)
+          setContent(data.content)
+          setDirty(false)
+          setPublishResult(null)
+          window.localStorage.setItem(LAST_KEY, data.path)
+          await refresh()
+          setStatus({ tone: 'ok', text: t('renamed') })
+        } catch (error) {
+          setNameText(baseName(current))
+          setStatus({ tone: 'error', text: error.message })
+        } finally {
+          lockRef.current = false
+          setBusy(false)
+        }
+      }, [current, dirty, nameText, refresh, save, t])
+
       const publish = useCallback(async () => {
         if (!current || publishing || lockRef.current) return
         // Publish what is on screen: save first, and stop when that fails.
@@ -644,6 +698,12 @@ window.__ModuleLoader__.load({
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ path: name, content: '', create: true }),
+          })
+          // A new post starts with the front matter the form needs.
+          await api(`${API}/frontmatter`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ path: data.path }),
           })
           setNewName('')
           await refresh()
@@ -685,6 +745,10 @@ window.__ModuleLoader__.load({
           setTagText(fromFile.join(', '))
         }
       }, [content, tagText])
+
+      useEffect(() => {
+        setNameText(baseName(current))
+      }, [current])
 
       function onKeyDown(event) {
         const key = String(event.key || '').toLowerCase()
@@ -796,7 +860,25 @@ window.__ModuleLoader__.load({
               ? h(
                   'div',
                   { className: 'bd-editor-head' },
-                  h('span', { className: 'bd-editor-head__path', title: current }, displayName(current)),
+                  h('input', {
+                    className: 'bd-name',
+                    value: nameText,
+                    title: current,
+                    'aria-label': t('fileName'),
+                    spellCheck: false,
+                    onChange: (event) => setNameText(event.target.value),
+                    onKeyDown: (event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        event.currentTarget.blur()
+                      } else if (event.key === 'Escape') {
+                        event.preventDefault()
+                        setNameText(baseName(current))
+                        event.currentTarget.blur()
+                      }
+                    },
+                    onBlur: () => commitRename(),
+                  }),
                   front !== null
                     ? h(
                         'div',
@@ -826,17 +908,7 @@ window.__ModuleLoader__.load({
             current && view === 'form' && front !== null
               ? h(
                   'div',
-                  { className: 'bd-form' },
-                  h(
-                    'label',
-                    { className: 'bd-form__cell bd-form__cell--wide' },
-                    h('span', { className: 'bd-form__label' }, t('fieldTitle')),
-                    h('input', {
-                      className: 'bd-input',
-                      value: bdScalar(front, 'title'),
-                      onChange: (event) => setField('title', `title: ${bdString(event.target.value)}`),
-                    }),
-                  ),
+                  {className: 'bd-form'},
                   h(
                     'label',
                     { className: 'bd-form__cell' },
