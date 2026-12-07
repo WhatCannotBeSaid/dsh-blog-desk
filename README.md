@@ -39,13 +39,14 @@ a post is missing and never rewrites the ones it has: `title` from the filename,
 `published` from today, `description` from the first paragraph
 (120 characters), `tags` from `#tag` in the body. The publish button runs the
 repository's own `check-posts` first and only then `publish-post`; a failure
-returns the full command output to the page. The front matter is a form above the
-body: the source box shows the post body only, and a Form/Source switch still
-exposes the whole raw file. Both write the same text, so one save covers
-everything. The field set is this blog's own schema (`title`, `published`,
-`description`, `tags`, `draft`); a `.pages.yml` is not consumed yet. Editing is
-plain text with monospace styling — no rendered preview, because a live preview
-of an UnoCSS theme is not trustworthy outside a real build.
+returns the full command output to the page. The front matter is a form that peeks
+on hover and pins when clicked; the source box shows the post body only, and a
+Form/Source switch still exposes the whole raw file. The file name is the source of
+truth: renaming the file rewrites `title`, and saving keeps the two equal. Fields:
+`published`, `category`, `description`, `tags`, `draft`. A list toggle folds the
+left column away. A `.pages.yml` is not consumed yet. Editing is plain text with
+monospace styling — no rendered preview, because a live preview of an UnoCSS theme
+is not trustworthy outside a real build.
 
 ## Boundaries
 
@@ -96,9 +97,9 @@ bundle patch 默认 `repoRoot: 'C:\Blog'`。要换仓库，改 `blog-desk` 这�
 写、补、发。**补全 YAML** 只添加缺失字段，已有字段一律不动：`title` 取文件名，`published` 取当天，`description` 取首段前 120 字，`tags`
 收集正文里的 `#tag`。发布按钮先跑仓库自己的 `check-posts`，通过后才跑 `publish-post`；
 失败时把命令的完整输出贴回面板。
-front matter 由表单编辑，正文框只显示正文；右上角「表单 / 源码」可切到整份原文。
-两种视图写的是同一份文本，一次保存全带上。
-字段按本博客 schema 固定（`title`、`published`、`description`、`tags`、`draft`），
+front matter 收在悬停面板里，点一下固定；正文框只显示正文，右上角「表单 / 源码」可切到整份原文。
+文件名是唯一来源：改名会重写 `title`，保存时两者保持一致。字段为
+`published`、`category`、`description`、`tags`、`draft`。列表可折叠。
 暂不读取 `.pages.yml`。
 编辑是等宽纯文本，没有实时渲染预览——UnoCSS 主题的实时预览在 `astro dev` 下不可信。
 

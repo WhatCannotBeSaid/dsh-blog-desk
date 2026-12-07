@@ -77,12 +77,13 @@ const fakeCtx = {
 }
 
 // Hook values in call order: posts, root, current, content, dirty, busy,
-// status, newName, publishing, publishResult, tagText, view, nameText.
+// status, newName, publishing, publishResult, tagText, view, nameText,
+// hovering, pinned, listOpen.
 const preset = [
   ['测试.md'],
   'C:\\Blog\\src\\content\\posts',
   '测试.md',
-  '---\ntitle: 测试\npublished: 2026-12-07\n---\n\n# 测试\n',
+  '---\ntitle: 测试\npublished: 2026-12-07\ncategory: 测试\n---\n\n# 测试\n',
   false,
   false,
   { tone: '', text: '' },
@@ -92,6 +93,9 @@ const preset = [
   '',
   'form',
   '测试',
+  false,
+  false,
+  true,
 ]
 let presetIndex = 0
 let created = 0
@@ -125,6 +129,12 @@ if (created < 5) throw new Error(`page rendered too little (${created} elements)
 
 // The source view has its own render branch; mount it too.
 preset[11] = 'source'
+presetIndex = 0
+registered.main()
+
+// The pinned metadata panel is the other branch of the same header.
+preset[11] = 'form'
+preset[14] = true
 presetIndex = 0
 registered.main()
 console.log('page render OK')

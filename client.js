@@ -23,6 +23,8 @@ window.__ModuleLoader__.load({
     const API = '/blog-desk'
     /** Remembers the last opened post so leaving the panel and coming back resumes it. */
     const LAST_KEY = 'blog-desk:last-file'
+    /** Whether the post list is folded away. */
+    const LIST_KEY = 'blog-desk:list'
 
     const DICT = {
       zh: {
@@ -43,6 +45,7 @@ window.__ModuleLoader__.load({
         fillStale: '内容刚改动过，请再点一次',
         fieldTitle: '标题',
         fieldPublished: '日期',
+        fieldCategory: '分类',
         fieldDescription: '描述',
         fieldTags: '标签',
         fieldDraft: '草稿',
@@ -75,6 +78,7 @@ window.__ModuleLoader__.load({
         fillStale: 'Content changed, try again',
         fieldTitle: 'Title',
         fieldPublished: 'Date',
+        fieldCategory: 'Category',
         fieldDescription: 'Description',
         fieldTags: 'Tags',
         fieldDraft: 'Draft',
@@ -150,6 +154,12 @@ window.__ModuleLoader__.load({
 }
 .bd-btn:hover:not(:disabled) { border-color: var(--dsw-alias-border-l2); }
 .bd-btn:disabled { opacity: 0.5; cursor: default; }
+.bd-btn--chevron {
+  width: 26px;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1;
+}
 .bd-bar {
   flex: 0 0 auto;
   display: flex;
@@ -191,17 +201,32 @@ window.__ModuleLoader__.load({
 .bd-file.is-active { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
 .bd-empty { margin: 10px 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .bd-editor-wrap { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.bd-meta { position: relative; flex: 0 0 auto; }
 .bd-form {
-  flex: 0 0 auto;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 8;
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr 1fr auto;
   gap: 6px 10px;
-  padding: 8px 16px 10px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
-  background: var(--dsw-alias-bg-layer-1);
+  padding: 10px 16px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 0 0 8px 8px;
+  background: var(--dsw-alias-bg-overlay);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
 }
+.bd-form:not(.is-pinned) .bd-input { opacity: 0.65; }
 .bd-form--hint {
+  position: static;
   display: block;
+  padding: 4px 16px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
 }
@@ -517,8 +542,15 @@ window.__ModuleLoader__.load({
       const [view, setView] = useState('form')
       // The editable file name; the title is derived from it, never typed.
       const [nameText, setNameText] = useState('')
+      // The metadata panel peeks on hover and stays only when pinned.
+      const [hovering, setHovering] = useState(false)
+      const [pinned, setPinned] = useState(false)
+      // The post list can be folded away while writing.
+      const [listOpen, setListOpen] = useState(true)
       const editorRef = useRef(null)
       const logRef = useRef(null)
+      const metaRef = useRef(null)
+      const formRef = useRef(null)
       // Refs keep the mount-time restore from re-running whenever an edit flips
       // `dirty`: a reactive `openFile` in that effect would reload the file from
       // disk and throw the keystrokes away.
@@ -549,6 +581,8 @@ window.__ModuleLoader__.load({
           setDirty(false)
           setStatus({ tone: '', text: '' })
           setPublishResult(null)
+          setPinned(false)
+          setHovering(false)
           window.localStorage.setItem(LAST_KEY, data.path)
           if (editorRef.current) editorRef.current.focus()
         } catch (error) {
@@ -750,7 +784,33 @@ window.__ModuleLoader__.load({
         setNameText(baseName(current))
       }, [current])
 
+      // A pinned panel closes on any click outside it, or on Escape above.
+      useEffect(() => {
+        if (!pinned) return undefined
+        const onPointerDown = (event) => {
+          const meta = metaRef.current
+          if (meta && meta.contains(event.target)) return
+          setPinned(false)
+          setHovering(false)
+        }
+        document.addEventListener('pointerdown', onPointerDown)
+        return () => document.removeEventListener('pointerdown', onPointerDown)
+      }, [pinned])
+
+      useEffect(() => {
+        try {
+          if (window.localStorage.getItem(LIST_KEY) === '0') setListOpen(false)
+        } catch {
+          /* storage unavailable: keep the list open */
+        }
+      }, [])
+
       function onKeyDown(event) {
+        if (event.key === 'Escape') {
+          setPinned(false)
+          setHovering(false)
+          return
+        }
         const key = String(event.key || '').toLowerCase()
         if (key === 's' && (event.ctrlKey || event.metaKey) && !event.altKey) {
           event.preventDefault()
@@ -763,6 +823,18 @@ window.__ModuleLoader__.load({
         setDirty(true)
       }
 
+      function toggleList() {
+        setListOpen((open) => {
+          const next = !open
+          try {
+            window.localStorage.setItem(LIST_KEY, next ? '1' : '0')
+          } catch {
+            /* storage unavailable */
+          }
+          return next
+        })
+      }
+
       const split = bdSplit(content)
       const front = split.front
 
@@ -770,6 +842,16 @@ window.__ModuleLoader__.load({
         h(
           'header',
           { className: 'bd-head' },
+          h(
+            'button',
+            {
+              className: `bd-btn bd-btn--chevron${listOpen ? ' is-active' : ''}`,
+              'aria-pressed': listOpen,
+              title: t('files'),
+              onClick: toggleList,
+            },
+            listOpen ? '⟨' : '⟩',
+          ),
           h('span', { className: 'bd-head__title' }, t('title')),
           h('span', { className: 'bd-head__root', title: root }, root),
           h('input', {
@@ -834,140 +916,176 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'bd-body' },
-          h(
-            'nav',
-            { className: 'bd-list', 'aria-label': t('files') },
-            posts.length === 0
-              ? h('p', { className: 'bd-empty' }, t('empty'))
-              : posts.map((post) =>
-                  h(
-                    'button',
-                    {
-                      key: post,
-                      type: 'button',
-                      title: post,
-                      className: `bd-file${post === current ? ' is-active' : ''}`,
-                      onClick: () => openFile(post),
-                    },
-                    displayName(post),
-                  ),
-                ),
-          ),
+          listOpen
+            ? h(
+                'nav',
+                { className: 'bd-list', 'aria-label': t('files') },
+                posts.length === 0
+                  ? h('p', { className: 'bd-empty' }, t('empty'))
+                  : posts.map((post) =>
+                      h(
+                        'button',
+                        {
+                          key: post,
+                          type: 'button',
+                          title: post,
+                          className: `bd-file${post === current ? ' is-active' : ''}`,
+                          onClick: () => openFile(post),
+                        },
+                        displayName(post),
+                      ),
+                    ),
+              )
+            : null,
           h(
             'section',
             { className: 'bd-editor-wrap' },
             current
               ? h(
                   'div',
-                  { className: 'bd-editor-head' },
-                  h('input', {
-                    className: 'bd-name',
-                    value: nameText,
-                    title: current,
-                    'aria-label': t('fileName'),
-                    spellCheck: false,
-                    onChange: (event) => setNameText(event.target.value),
-                    onKeyDown: (event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault()
-                        event.currentTarget.blur()
-                      } else if (event.key === 'Escape') {
-                        event.preventDefault()
-                        setNameText(baseName(current))
-                        event.currentTarget.blur()
-                      }
-                    },
-                    onBlur: () => commitRename(),
-                  }),
-                  front !== null
+                  {
+                    className: 'bd-meta',
+                    ref: metaRef,
+                    onMouseEnter: () => setHovering(true),
+                    onMouseLeave: () => setHovering(false),
+                  },
+                  h(
+                    'div',
+                    { className: 'bd-editor-head' },
+                    h('input', {
+                      className: 'bd-name',
+                      value: nameText,
+                      title: current,
+                      'aria-label': t('fileName'),
+                      spellCheck: false,
+                      onChange: (event) => setNameText(event.target.value),
+                      onKeyDown: (event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault()
+                          event.currentTarget.blur()
+                        } else if (event.key === 'Escape') {
+                          event.preventDefault()
+                          setNameText(baseName(current))
+                          event.currentTarget.blur()
+                        }
+                      },
+                      onBlur: () => commitRename(),
+                    }),
+                    front !== null
+                      ? h(
+                          'div',
+                          { className: 'bd-view', role: 'group', 'aria-label': t('formView') },
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: `bd-view__btn${view === 'form' ? ' is-active' : ''}`,
+                              onClick: () => setView('form'),
+                            },
+                            t('formView'),
+                          ),
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: `bd-view__btn${view === 'source' ? ' is-active' : ''}`,
+                              onClick: () => setView('source'),
+                            },
+                            t('sourceView'),
+                          ),
+                        )
+                      : null,
+                  ),
+                  current && view === 'form' && front !== null && (pinned || hovering)
                     ? h(
                         'div',
-                        { className: 'bd-view', role: 'group', 'aria-label': t('formView') },
+                        {
+                          className: `bd-form${pinned ? ' is-pinned' : ''}`,
+                          ref: formRef,
+                          onMouseDown: () => setPinned(true),
+                        },
                         h(
-                          'button',
-                          {
-                            type: 'button',
-                            className: `bd-view__btn${view === 'form' ? ' is-active' : ''}`,
-                            onClick: () => setView('form'),
-                          },
-                          t('formView'),
+                          'label',
+                          { className: 'bd-form__cell' },
+                          h('span', { className: 'bd-form__label' }, t('fieldPublished')),
+                          h('input', {
+                            className: 'bd-input',
+                            type: 'date',
+                            readOnly: !pinned,
+                            value: bdScalar(front, 'published'),
+                            onChange: (event) => {
+                              const value = event.target.value
+                              if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                                setField('published', `published: ${value}`)
+                              }
+                            },
+                          }),
                         ),
                         h(
-                          'button',
-                          {
-                            type: 'button',
-                            className: `bd-view__btn${view === 'source' ? ' is-active' : ''}`,
-                            onClick: () => setView('source'),
-                          },
-                          t('sourceView'),
+                          'label',
+                          { className: 'bd-form__cell' },
+                          h('span', { className: 'bd-form__label' }, t('fieldCategory')),
+                          h('input', {
+                            className: 'bd-input',
+                            readOnly: !pinned,
+                            value: bdScalar(front, 'category'),
+                            onChange: (event) =>
+                              setField('category', `category: ${bdString(event.target.value)}`),
+                          }),
+                        ),
+                        h(
+                          'label',
+                          { className: 'bd-form__cell bd-form__cell--draft' },
+                          h('input', {
+                            type: 'checkbox',
+                            checked: bdBool(front, 'draft'),
+                            onChange: (event) => {
+                              setPinned(true)
+                              setField('draft', event.target.checked ? 'draft: true' : 'draft: false')
+                            },
+                          }),
+                          h('span', { className: 'bd-form__label' }, t('fieldDraft')),
+                        ),
+                        h(
+                          'label',
+                          { className: 'bd-form__cell bd-form__cell--wide' },
+                          h('span', { className: 'bd-form__label' }, t('fieldDescription')),
+                          h('input', {
+                            className: 'bd-input',
+                            readOnly: !pinned,
+                            value: bdScalar(front, 'description'),
+                            onChange: (event) =>
+                              setField('description', `description: ${bdString(event.target.value)}`),
+                          }),
+                        ),
+                        h(
+                          'label',
+                          { className: 'bd-form__cell bd-form__cell--wide' },
+                          h('span', { className: 'bd-form__label' }, t('fieldTags')),
+                          h('input', {
+                            className: 'bd-input',
+                            readOnly: !pinned,
+                            value: tagText,
+                            onChange: (event) => {
+                              const value = event.target.value
+                              setTagText(value)
+                              const next = splitTags(value)
+                              setField(
+                                'tags',
+                                next.length > 0
+                                  ? `tags:\n${next.map((tag) => `  - ${bdString(tag)}`).join('\n')}`
+                                  : 'tags: []',
+                              )
+                            },
+                          }),
                         ),
                       )
                     : null,
                 )
               : null,
-            current && view === 'form' && front !== null
-              ? h(
-                  'div',
-                  {className: 'bd-form'},
-                  h(
-                    'label',
-                    { className: 'bd-form__cell' },
-                    h('span', { className: 'bd-form__label' }, t('fieldPublished')),
-                    h('input', {
-                      className: 'bd-input',
-                      type: 'date',
-                      value: bdScalar(front, 'published'),
-                      onChange: (event) => {
-                        const value = event.target.value
-                        if (/^\d{4}-\d{2}-\d{2}$/.test(value)) setField('published', `published: ${value}`)
-                      },
-                    }),
-                  ),
-                  h(
-                    'label',
-                    { className: 'bd-form__cell bd-form__cell--draft' },
-                    h('input', {
-                      type: 'checkbox',
-                      checked: bdBool(front, 'draft'),
-                      onChange: (event) =>
-                        setField('draft', event.target.checked ? 'draft: true' : 'draft: false'),
-                    }),
-                    h('span', { className: 'bd-form__label' }, t('fieldDraft')),
-                  ),
-                  h(
-                    'label',
-                    { className: 'bd-form__cell bd-form__cell--wide' },
-                    h('span', { className: 'bd-form__label' }, t('fieldDescription')),
-                    h('input', {
-                      className: 'bd-input',
-                      value: bdScalar(front, 'description'),
-                      onChange: (event) => setField('description', `description: ${bdString(event.target.value)}`),
-                    }),
-                  ),
-                  h(
-                    'label',
-                    { className: 'bd-form__cell bd-form__cell--wide' },
-                    h('span', { className: 'bd-form__label' }, t('fieldTags')),
-                    h('input', {
-                      className: 'bd-input',
-                      value: tagText,
-                      onChange: (event) => {
-                        const value = event.target.value
-                        setTagText(value)
-                        const next = splitTags(value)
-                        setField(
-                          'tags',
-                          next.length > 0
-                            ? `tags:\n${next.map((tag) => `  - ${bdString(tag)}`).join('\n')}`
-                            : 'tags: []',
-                        )
-                      },
-                    }),
-                  ),
-                )
-              : current && view === 'form'
-                ? h('div', { className: 'bd-form bd-form--hint' }, t('fillFirst'))
-                : null,
+            current && view === 'form' && front === null
+              ? h('div', { className: 'bd-form bd-form--hint' }, t('fillFirst'))
+              : null,
             h('textarea', {
               ref: editorRef,
               className: 'bd-editor',
