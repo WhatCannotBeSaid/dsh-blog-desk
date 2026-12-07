@@ -49,3 +49,62 @@ if (!Array.isArray(plugin.inject) || !plugin.inject.includes('slots')) {
 }
 
 console.log(`client.js OK: id=${loaded.id} inject=${plugin.inject.join(',')} apply=${typeof plugin.apply}`)
+
+// The form's front matter helpers are pure functions; exercise the shipped
+// source text itself instead of a copy.
+const regionStart = source.indexOf('// #region front matter helpers')
+const regionEnd = source.indexOf('// #endregion')
+if (regionStart === -1 || regionEnd === -1) throw new Error('front matter helper region missing')
+const helperSandbox = {}
+vm.createContext(helperSandbox)
+vm.runInContext(source.slice(regionStart, regionEnd), helperSandbox, { filename: 'front-matter-helpers.js' })
+
+const { bdSplit, bdScalar, bdList, bdBool, bdWriteField, splitTags } = helperSandbox
+if (typeof bdWriteField !== 'function') throw new Error('helper extraction failed')
+
+function eq(label, actual, expected) {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`)
+  }
+}
+
+const doc = [
+  '---',
+  'title: 手写标题',
+  'draft: true',
+  'lang: zh',
+  'tags:',
+  '  - "Python"',
+  '  - 学习笔记',
+  'published: 2026-10-22',
+  '---',
+  '',
+  '# 正文',
+  '',
+  '段落。',
+  '',
+].join('\n')
+
+const split = bdSplit(doc)
+eq('split front', split.front !== null, true)
+eq('scalar title', bdScalar(split.front, 'title'), '手写标题')
+eq('scalar published', bdScalar(split.front, 'published'), '2026-10-22')
+eq('list tags', bdList(split.front, 'tags'), ['Python', '学习笔记'])
+eq('bool draft', bdBool(split.front, 'draft'), true)
+eq('tag text', splitTags('a, b，c、d'), ['a', 'b', 'c', 'd'])
+
+const retitled = bdWriteField(doc, 'title', 'title: "新标题"')
+if (!retitled.includes('title: "新标题"')) throw new Error('title was not replaced')
+if (!retitled.includes('draft: true') || !retitled.includes('lang: zh')) throw new Error('neighbour fields lost')
+if (!retitled.includes('段落。')) throw new Error('body lost')
+
+const tagged = bdWriteField(doc, 'tags', 'tags:\n  - "A"\n  - "B"')
+if (tagged.includes('"Python"')) throw new Error('old tags kept')
+eq('new tags', bdList(bdSplit(tagged).front, 'tags'), ['A', 'B'])
+if (!tagged.includes('published: 2026-10-22')) throw new Error('field after tags lost')
+
+const appended = bdWriteField('---\ndraft: true\n---\n\n正文', 'title', 'title: "x"')
+eq('append keeps existing lines', appended.startsWith('---\ndraft: true\ntitle: "x"\n---'), true)
+eq('no front matter untouched', bdWriteField('只有正文', 'title', 'title: "x"'), '只有正文')
+
+console.log('front matter helpers OK')

@@ -41,6 +41,12 @@ window.__ModuleLoader__.load({
         filled: '已补全',
         fillNothing: '没有需要补的字段',
         fillStale: '内容刚改动过，请再点一次',
+        fieldTitle: '标题',
+        fieldPublished: '日期',
+        fieldDescription: '描述',
+        fieldTags: '标签',
+        fieldDraft: '草稿',
+        fillFirst: '先点「补全 YAML」补出 front matter，再用表单编辑',
         close: '关闭',
         files: '文章',
         empty: 'src/content/posts 里还没有 Markdown 文件',
@@ -63,6 +69,12 @@ window.__ModuleLoader__.load({
         filled: 'Filled',
         fillNothing: 'Nothing to fill',
         fillStale: 'Content changed, try again',
+        fieldTitle: 'Title',
+        fieldPublished: 'Date',
+        fieldDescription: 'Description',
+        fieldTags: 'Tags',
+        fieldDraft: 'Draft',
+        fillFirst: 'Fill YAML first to get front matter, then use the form',
         close: 'Close',
         files: 'Posts',
         empty: 'No Markdown files under src/content/posts yet',
@@ -171,6 +183,42 @@ window.__ModuleLoader__.load({
 .bd-file.is-active { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
 .bd-empty { margin: 10px 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .bd-editor-wrap { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.bd-form {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 10px;
+  padding: 8px 16px 10px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-1);
+}
+.bd-form--hint {
+  display: block;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+.bd-form__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.bd-form__cell--wide { grid-column: 1 / -1; }
+.bd-form__cell--draft {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  align-self: end;
+  padding-bottom: 5px;
+}
+.bd-form__label {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+}
+.bd-form .bd-input {
+  width: 100%;
+  height: 26px;
+}
 .bd-editor-head {
   flex: 0 0 auto;
   padding: 8px 16px 4px;
@@ -284,6 +332,103 @@ window.__ModuleLoader__.load({
       return rel.replace(/\.md$/i, '')
     }
 
+    // #region front matter helpers (exercised by tools/check-client.mjs)
+    /**
+     * The form edits the same `content` string the source box shows, so the two
+     * views cannot disagree and Ctrl+S still saves exactly one thing.
+     */
+    function bdSplit(text) {
+      const bom = text.startsWith('\uFEFF') ? '\uFEFF' : ''
+      let rest = bom ? text.slice(1) : text
+      const lead = /^(?:[ \t]*\r?\n)+/.exec(rest)
+      if (lead) rest = rest.slice(lead[0].length)
+      if (!rest.startsWith('---')) return { front: null, body: text, bom }
+      const first = rest.indexOf('\n')
+      if (first === -1) return { front: null, body: text, bom }
+      const close = rest.indexOf('\n---', first)
+      if (close === -1) return { front: null, body: text, bom }
+      const front = rest.slice(first + 1, close).replace(/\r\n/g, '\n')
+      let body = rest.slice(close + 4)
+      if (body.startsWith('\r\n')) body = body.slice(2)
+      else if (body.startsWith('\n')) body = body.slice(1)
+      return { front, body, bom }
+    }
+
+    /** One YAML scalar as text: JSON strings, single quotes, plain values. */
+    function bdUnquote(raw) {
+      const text = String(raw || '').trim()
+      if (!text) return ''
+      if (text.startsWith('"') && text.endsWith('"')) {
+        try {
+          return JSON.parse(text)
+        } catch {
+          return text.slice(1, -1)
+        }
+      }
+      if (text.startsWith("'") && text.endsWith("'")) return text.slice(1, -1).replace(/''/g, "'")
+      if (/^[|>][-+]?$/.test(text)) return ''
+      return text
+    }
+
+    function bdScalar(front, key) {
+      const match = new RegExp(`^${key}[ \\t]*:[ \\t]*(.*)$`, 'm').exec(front || '')
+      return match ? bdUnquote(match[1]) : ''
+    }
+
+    function bdBool(front, key) {
+      return bdScalar(front, key).toLowerCase() === 'true'
+    }
+
+    function bdList(front, key) {
+      const lines = (front || '').split('\n')
+      const start = lines.findIndex((line) => new RegExp(`^${key}[ \\t]*:`).test(line))
+      if (start === -1) return []
+      const inline = /^[^:]+:[ \t]*\[(.*)\][ \t]*$/.exec(lines[start])
+      if (inline) return inline[1].split(',').map((item) => bdUnquote(item)).filter(Boolean)
+      const out = []
+      for (let index = start + 1; index < lines.length; index += 1) {
+        const item = /^[ \t]*-[ \t]+(.*)$/.exec(lines[index])
+        if (!item) break
+        out.push(bdUnquote(item[1]))
+      }
+      return out
+    }
+
+    /** Tags typed in the form: commas and Chinese separators, blanks dropped. */
+    function splitTags(text) {
+      return String(text || '')
+        .split(/[,，、]/)
+        .map((item) => item.trim())
+        .filter(Boolean)
+    }
+
+    /** A JSON string is a valid YAML double-quoted scalar. */
+    function bdString(value) {
+      return JSON.stringify(String(value))
+    }
+
+    /**
+     * Replace one top-level key's block in the existing front matter, or append
+     * it. Lines of other keys are kept as they are; a file without front matter
+     * is left alone (the fill button creates one).
+     */
+    function bdWriteField(content, key, yaml) {
+      const { front, body, bom } = bdSplit(content)
+      if (front === null) return content
+      const lines = front.split('\n')
+      const keyRe = new RegExp(`^${key}[ \\t]*:`)
+      const start = lines.findIndex((line) => keyRe.test(line))
+      const block = yaml.split('\n')
+      if (start === -1) {
+        return `${bom}---\n${front ? `${front}\n` : ''}${block.join('\n')}\n---\n${body}`
+      }
+      let end = start + 1
+      while (end < lines.length && !/^[A-Za-z_][\w-]*[ \t]*:/.test(lines[end])) end += 1
+      const next = [...lines.slice(0, start), ...block, ...lines.slice(end)]
+      return `${bom}---\n${next.join('\n')}\n---\n${body}`
+    }
+    // #endregion
+
     /** One request; a failed status carries the Host's own reason. */
     async function api(url, options) {
       const response = await fetch(url, options)
@@ -310,6 +455,9 @@ window.__ModuleLoader__.load({
       const [newName, setNewName] = useState('')
       const [publishing, setPublishing] = useState(false)
       const [publishResult, setPublishResult] = useState(null)
+      // Tags are typed as text, so the field keeps its own text while the
+      // separator is still being entered; the source is patched on every change.
+      const [tagText, setTagText] = useState('')
       const editorRef = useRef(null)
       const logRef = useRef(null)
       // Refs keep the mount-time restore from re-running whenever an edit flips
@@ -489,6 +637,15 @@ window.__ModuleLoader__.load({
         if (log) log.scrollTop = log.scrollHeight
       }, [publishResult])
 
+      // Re-sync the tag field when the file changes underneath it (open, fill),
+      // but not while a separator is still being typed.
+      useEffect(() => {
+        const fromFile = bdList(bdSplit(content).front, 'tags')
+        if (fromFile.join('\u0001') !== splitTags(tagText).join('\u0001')) {
+          setTagText(fromFile.join(', '))
+        }
+      }, [content, tagText])
+
       function onKeyDown(event) {
         const key = String(event.key || '').toLowerCase()
         if (key === 's' && (event.ctrlKey || event.metaKey) && !event.altKey) {
@@ -496,6 +653,13 @@ window.__ModuleLoader__.load({
           save()
         }
       }
+
+      function setField(key, yaml) {
+        setContent((previous) => bdWriteField(previous, key, yaml))
+        setDirty(true)
+      }
+
+      const front = bdSplit(content).front
 
       const children = [
         h(
@@ -589,6 +753,79 @@ window.__ModuleLoader__.load({
             'section',
             { className: 'bd-editor-wrap' },
             current ? h('div', { className: 'bd-editor-head', title: current }, displayName(current)) : null,
+            current && front !== null
+              ? h(
+                  'div',
+                  { className: 'bd-form' },
+                  h(
+                    'label',
+                    { className: 'bd-form__cell bd-form__cell--wide' },
+                    h('span', { className: 'bd-form__label' }, t('fieldTitle')),
+                    h('input', {
+                      className: 'bd-input',
+                      value: bdScalar(front, 'title'),
+                      onChange: (event) => setField('title', `title: ${bdString(event.target.value)}`),
+                    }),
+                  ),
+                  h(
+                    'label',
+                    { className: 'bd-form__cell' },
+                    h('span', { className: 'bd-form__label' }, t('fieldPublished')),
+                    h('input', {
+                      className: 'bd-input',
+                      type: 'date',
+                      value: bdScalar(front, 'published'),
+                      onChange: (event) => {
+                        const value = event.target.value
+                        if (/^\d{4}-\d{2}-\d{2}$/.test(value)) setField('published', `published: ${value}`)
+                      },
+                    }),
+                  ),
+                  h(
+                    'label',
+                    { className: 'bd-form__cell bd-form__cell--draft' },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: bdBool(front, 'draft'),
+                      onChange: (event) =>
+                        setField('draft', event.target.checked ? 'draft: true' : 'draft: false'),
+                    }),
+                    h('span', { className: 'bd-form__label' }, t('fieldDraft')),
+                  ),
+                  h(
+                    'label',
+                    { className: 'bd-form__cell bd-form__cell--wide' },
+                    h('span', { className: 'bd-form__label' }, t('fieldDescription')),
+                    h('input', {
+                      className: 'bd-input',
+                      value: bdScalar(front, 'description'),
+                      onChange: (event) => setField('description', `description: ${bdString(event.target.value)}`),
+                    }),
+                  ),
+                  h(
+                    'label',
+                    { className: 'bd-form__cell bd-form__cell--wide' },
+                    h('span', { className: 'bd-form__label' }, t('fieldTags')),
+                    h('input', {
+                      className: 'bd-input',
+                      value: tagText,
+                      onChange: (event) => {
+                        const value = event.target.value
+                        setTagText(value)
+                        const next = splitTags(value)
+                        setField(
+                          'tags',
+                          next.length > 0
+                            ? `tags:\n${next.map((tag) => `  - ${bdString(tag)}`).join('\n')}`
+                            : 'tags: []',
+                        )
+                      },
+                    }),
+                  ),
+                )
+              : current
+                ? h('div', { className: 'bd-form bd-form--hint' }, t('fillFirst'))
+                : null,
             h('textarea', {
               ref: editorRef,
               className: 'bd-editor',
