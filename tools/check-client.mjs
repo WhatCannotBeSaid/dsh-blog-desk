@@ -77,7 +77,7 @@ const fakeCtx = {
 }
 
 // Hook values in call order: posts, root, current, content, dirty, busy,
-// status, newName, publishing, publishResult, tagText.
+// status, newName, publishing, publishResult, tagText, view.
 const preset = [
   ['测试.md'],
   'C:\\Blog\\src\\content\\posts',
@@ -90,6 +90,7 @@ const preset = [
   false,
   null,
   '',
+  'form',
 ]
 let presetIndex = 0
 let created = 0
@@ -120,6 +121,11 @@ renderPlugin.apply(fakeCtx)
 if (typeof registered.main !== 'function') throw new Error('main slot was not registered')
 registered.main()
 if (created < 5) throw new Error(`page rendered too little (${created} elements)`)
+
+// The source view has its own render branch; mount it too.
+preset[11] = 'source'
+presetIndex = 0
+registered.main()
 console.log('page render OK')
 
 // The form's front matter helpers are pure functions; exercise the shipped
@@ -131,7 +137,7 @@ const helperSandbox = {}
 vm.createContext(helperSandbox)
 vm.runInContext(source.slice(regionStart, regionEnd), helperSandbox, { filename: 'front-matter-helpers.js' })
 
-const { bdSplit, bdScalar, bdList, bdBool, bdWriteField, splitTags } = helperSandbox
+const { bdSplit, bdScalar, bdList, bdBool, bdWriteField, bdJoin, splitTags } = helperSandbox
 if (typeof bdWriteField !== 'function') throw new Error('helper extraction failed')
 
 function eq(label, actual, expected) {
@@ -178,5 +184,16 @@ if (!tagged.includes('published: 2026-10-22')) throw new Error('field after tags
 const appended = bdWriteField('---\ndraft: true\n---\n\n正文', 'title', 'title: "x"')
 eq('append keeps existing lines', appended.startsWith('---\ndraft: true\ntitle: "x"\n---'), true)
 eq('no front matter untouched', bdWriteField('只有正文', 'title', 'title: "x"'), '只有正文')
+
+// The form view hides the front matter behind a rebuild; the body must survive.
+const roundTrip = bdSplit(doc)
+eq('round trip', bdJoin(roundTrip.front, roundTrip.body, roundTrip.bom), doc)
+const bomDoc = `\uFEFF${doc}`
+const bomSplit = bdSplit(bomDoc)
+eq('bom round trip', bdJoin(bomSplit.front, bomSplit.body, bomSplit.bom), bomDoc)
+const bodyEdit = bdJoin(split.front, '新正文\n', '')
+if (!bodyEdit.startsWith('---\ntitle: 手写标题') || !bodyEdit.endsWith('---\n新正文\n')) {
+  throw new Error('body edit did not keep the front matter')
+}
 
 console.log('front matter helpers OK')

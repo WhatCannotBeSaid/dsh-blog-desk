@@ -47,6 +47,8 @@ window.__ModuleLoader__.load({
         fieldTags: '标签',
         fieldDraft: '草稿',
         fillFirst: '先点「补全 YAML」补出 front matter，再用表单编辑',
+        formView: '表单',
+        sourceView: '源码',
         close: '关闭',
         files: '文章',
         empty: 'src/content/posts 里还没有 Markdown 文件',
@@ -75,6 +77,8 @@ window.__ModuleLoader__.load({
         fieldTags: 'Tags',
         fieldDraft: 'Draft',
         fillFirst: 'Fill YAML first to get front matter, then use the form',
+        formView: 'Form',
+        sourceView: 'Source',
         close: 'Close',
         files: 'Posts',
         empty: 'No Markdown files under src/content/posts yet',
@@ -221,13 +225,41 @@ window.__ModuleLoader__.load({
 }
 .bd-editor-head {
   flex: 0 0 auto;
-  padding: 8px 16px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 16px 4px;
   color: var(--dsw-alias-label-secondary);
-  font-family: var(--dsw-font-mono);
   font-size: 12px;
-  white-space: nowrap;
+}
+.bd-editor-head__path {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--dsw-font-mono);
+}
+.bd-view {
+  flex: 0 0 auto;
+  display: flex;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.bd-view__btn {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.bd-view__btn.is-active {
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
 }
 .bd-editor {
   flex: 1 1 auto;
@@ -427,6 +459,11 @@ window.__ModuleLoader__.load({
       const next = [...lines.slice(0, start), ...block, ...lines.slice(end)]
       return `${bom}---\n${next.join('\n')}\n---\n${body}`
     }
+
+    /** Rebuild the file from a front matter block and a body. */
+    function bdJoin(front, body, bom) {
+      return `${bom}---\n${front}\n---\n${body}`
+    }
     // #endregion
 
     /** One request; a failed status carries the Host's own reason. */
@@ -458,6 +495,9 @@ window.__ModuleLoader__.load({
       // Tags are typed as text, so the field keeps its own text while the
       // separator is still being entered; the source is patched on every change.
       const [tagText, setTagText] = useState('')
+      // The form owns the front matter; the source box shows the body only,
+      // while the source view still exposes the whole file for hand edits.
+      const [view, setView] = useState('form')
       const editorRef = useRef(null)
       const logRef = useRef(null)
       // Refs keep the mount-time restore from re-running whenever an edit flips
@@ -659,7 +699,8 @@ window.__ModuleLoader__.load({
         setDirty(true)
       }
 
-      const front = bdSplit(content).front
+      const split = bdSplit(content)
+      const front = split.front
 
       const children = [
         h(
@@ -751,8 +792,38 @@ window.__ModuleLoader__.load({
           h(
             'section',
             { className: 'bd-editor-wrap' },
-            current ? h('div', { className: 'bd-editor-head', title: current }, displayName(current)) : null,
-            current && front !== null
+            current
+              ? h(
+                  'div',
+                  { className: 'bd-editor-head' },
+                  h('span', { className: 'bd-editor-head__path', title: current }, displayName(current)),
+                  front !== null
+                    ? h(
+                        'div',
+                        { className: 'bd-view', role: 'group', 'aria-label': t('formView') },
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: `bd-view__btn${view === 'form' ? ' is-active' : ''}`,
+                            onClick: () => setView('form'),
+                          },
+                          t('formView'),
+                        ),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: `bd-view__btn${view === 'source' ? ' is-active' : ''}`,
+                            onClick: () => setView('source'),
+                          },
+                          t('sourceView'),
+                        ),
+                      )
+                    : null,
+                )
+              : null,
+            current && view === 'form' && front !== null
               ? h(
                   'div',
                   { className: 'bd-form' },
@@ -822,20 +893,23 @@ window.__ModuleLoader__.load({
                     }),
                   ),
                 )
-              : current
+              : current && view === 'form'
                 ? h('div', { className: 'bd-form bd-form--hint' }, t('fillFirst'))
                 : null,
             h('textarea', {
               ref: editorRef,
               className: 'bd-editor',
-              value: content,
+              value: view === 'form' && front !== null ? split.body : content,
               disabled: !current,
               readOnly: busy,
               spellCheck: false,
               placeholder: t('pick'),
               'aria-label': t('title'),
               onChange: (event) => {
-                setContent(event.target.value)
+                const next = event.target.value
+                // In form view the box holds the body; the front matter is
+                // rebuilt from what the form owns.
+                setContent(front !== null && view === 'form' ? bdJoin(front, next, split.bom) : next)
                 setDirty(true)
               },
             }),
