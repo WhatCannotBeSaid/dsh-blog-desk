@@ -13,6 +13,16 @@ const root = path.dirname(path.dirname(new URL(import.meta.url).pathname.replace
 const source = readFileSync(path.join(root, 'client.js'), 'utf8')
 
 let loaded = null
+const nodes = new Map()
+const documentStub = {
+  getElementById: (id) => nodes.get(id) || null,
+  createElement: () => ({ id: '', textContent: '', parentNode: null, remove() {} }),
+  head: {
+    appendChild(node) {
+      if (node && node.id) nodes.set(node.id, node)
+    },
+  },
+}
 vm.runInNewContext(
   source,
   {
@@ -24,6 +34,7 @@ vm.runInNewContext(
       },
     },
     console,
+    document: documentStub,
   },
   { filename: 'client.js' },
 )
@@ -49,6 +60,67 @@ if (!Array.isArray(plugin.inject) || !plugin.inject.includes('slots')) {
 }
 
 console.log(`client.js OK: id=${loaded.id} inject=${plugin.inject.join(',')} apply=${typeof plugin.apply}`)
+
+// Render smoke test: mount the page once with a loaded list, so a render-time
+// reference error fails here instead of blanking the Host's main area.
+const registered = {}
+const fakeCtx = {
+  slots: {
+    inject: (_key, factory) => factory(),
+    register: (meta, component) => {
+      registered[meta.name] = component
+      return () => {}
+    },
+  },
+  get: () => undefined,
+  effect: () => () => {},
+}
+
+// Hook values in call order: posts, root, current, content, dirty, busy,
+// status, newName, publishing, publishResult, tagText.
+const preset = [
+  ['测试.md'],
+  'C:\\Blog\\src\\content\\posts',
+  '测试.md',
+  '---\ntitle: 测试\npublished: 2026-12-07\n---\n\n# 测试\n',
+  false,
+  false,
+  { tone: '', text: '' },
+  '',
+  false,
+  null,
+  '',
+]
+let presetIndex = 0
+let created = 0
+const renderReact = {
+  createElement(type, props, ...children) {
+    created += 1
+    return typeof type === 'function' ? type(props, children) : null
+  },
+  useState() {
+    const value = preset[presetIndex]
+    presetIndex += 1
+    return [value, () => {}]
+  },
+  useRef(initial) {
+    return { current: initial === undefined ? null : initial }
+  },
+  useEffect() {},
+  useCallback(fn) {
+    return fn
+  },
+}
+
+const renderPlugin = loaded.factory((name) => {
+  if (name === 'react') return renderReact
+  throw new Error(`unexpected module: ${name}`)
+})
+renderPlugin.apply(fakeCtx)
+if (typeof registered.main !== 'function') throw new Error('main slot was not registered')
+registered.main()
+if (created < 5) throw new Error(`page rendered too little (${created} elements)`)
+console.log('page render OK')
 
 // The form's front matter helpers are pure functions; exercise the shipped
 // source text itself instead of a copy.

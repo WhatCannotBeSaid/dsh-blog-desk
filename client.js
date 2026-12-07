@@ -744,9 +744,8 @@ window.__ModuleLoader__.load({
                       className: `bd-file${post === current ? ' is-active' : ''}`,
                       onClick: () => openFile(post),
                     },
-                    post,
+                    displayName(post),
                   ),
-                  displayName(post),
                 ),
           ),
           h(
