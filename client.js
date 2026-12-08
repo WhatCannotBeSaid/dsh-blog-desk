@@ -25429,6 +25429,8 @@ ${indent}${next} ` };
   overflow: hidden;
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-base);
+  /* Follow the host's interface font, including whatever a font plugin sets. */
+  font-family: var(--dsw-font-family, inherit);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -25460,7 +25462,7 @@ ${indent}${next} ` };
   border-radius: 6px;
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-mono);
+  font-family: var(--ds-font-family-code, monospace);
   font-size: 12px;
   outline: none;
 }
@@ -25659,7 +25661,7 @@ ${indent}${next} ` };
   border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-mono);
+  font-family: var(--ds-font-family-code, monospace);
   font-size: 12px;
   outline: none;
 }
@@ -25675,7 +25677,7 @@ ${indent}${next} ` };
   resize: none;
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-mono);
+  font-family: var(--ds-font-family-code, monospace);
   font-size: 13px;
   line-height: 1.7;
   tab-size: 2;
@@ -25723,7 +25725,7 @@ ${indent}${next} ` };
   padding: 1px 3px;
   border-radius: 4px;
   background: var(--dsw-alias-bg-layer-2);
-  font-family: var(--dsw-font-mono);
+  font-family: var(--ds-font-family-code, monospace);
   font-size: 0.92em;
 }
 .bd-live .cm-quote {
@@ -25737,7 +25739,7 @@ ${indent}${next} ` };
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 6px;
   background: var(--dsw-alias-bg-layer-1);
-  font-family: var(--dsw-font-mono);
+  font-family: var(--ds-font-family-code, monospace);
   font-size: 12.5px;
   line-height: 1.6;
   overflow: auto;
@@ -25763,11 +25765,11 @@ ${indent}${next} ` };
   padding: 1px 3px;
   border-radius: 4px;
   background: var(--dsw-alias-bg-layer-2);
-  font-family: var(--dsw-font-mono);
+  font-family: var(--ds-font-family-code, monospace);
   font-size: 0.92em;
 }
 .bd-live .cm-table a { color: var(--dsw-alias-brand-primary); text-decoration: none; }
-.bd-live .cm-math { font-family: var(--dsw-font-mono); }
+.bd-live .cm-math { font-family: var(--ds-font-family-code, monospace); }
 .bd-live .cm-math-block { display: inline-block; width: 100%; padding: 2px 0; text-align: center; }
 .bd-live .cm-selectionBackground { background: var(--dsw-alias-bg-layer-2) !important; }
 .bd-out {
@@ -25824,7 +25826,7 @@ ${indent}${next} ` };
   overflow: auto;
   background: transparent;
   color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-mono);
+  font-family: var(--ds-font-family-code, monospace);
   font-size: 12px;
   line-height: 1.5;
   white-space: pre-wrap;
