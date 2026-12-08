@@ -14,8 +14,8 @@
  * @module dsh-blog-desk/markdown-live
  */
 import { Decoration, EditorView, keymap, placeholder as cmPlaceholder, ViewPlugin, WidgetType } from '@codemirror/view'
-import { EditorState } from '@codemirror/state'
-import { syntaxTree } from '@codemirror/language'
+import { EditorState, StateField } from '@codemirror/state'
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 
@@ -67,8 +67,7 @@ class BulletWidget extends WidgetType {
   }
 }
 
-/** A formula is replaced by the rendered node KaTeX builds. */
-class MathWidget extends WidgetType {
+/** A formula is replaced by the rendered node KaTeX builds. */class MathWidget extends WidgetType {
   constructor(text, display, renderMath) {
     super()
     this.text = text
@@ -96,8 +95,113 @@ class MathWidget extends WidgetType {
   }
 }
 
-/** Inline formulas need no whitespace at either edge and no currency trap. */
-const INLINE_MATH = /\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g
+/** Pipe table source to rows; the delimiter row only proves it is a table. */
+function parseTableRows(text) {
+  const rows = text
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) =>
+      line
+        .replace(/^\s*\|/, '')
+        .replace(/\|\s*$/, '')
+        .split('|')
+        .map((cell) => cell.trim()),
+    )
+  if (rows.length < 2) return null
+  if (!rows[1].every((cell) => /^:?-+:?$/.test(cell))) return null
+  rows.splice(1, 1)
+  return rows
+}
+
+/**
+ * Table blocks the live view can draw, minus any table the selection touches.
+ * A table is replaced as a whole block, so it lives in a StateField: plugin
+ * decorations may not cross line breaks.
+ */
+export function tableBlocksFor(state) {
+  const tree = ensureSyntaxTree(state, state.doc.length, 50) || syntaxTree(state)
+  const blocks = []
+  tree.iterate({
+    enter: (node) => {
+      if (node.name !== 'Table') return
+      const first = state.doc.lineAt(node.from)
+      const last = state.doc.lineAt(Math.max(node.from, node.to - 1))
+      const rows = parseTableRows(state.sliceDoc(first.from, last.to))
+      if (rows) blocks.push({ from: first.from, to: last.to, rows })
+      return false
+    },
+  })
+  return blocks.filter(
+    (block) =>
+      !state.selection.ranges.some((range) => range.from <= block.to && range.to >= block.from),
+  )
+}
+
+/** The rendered table; clicking it puts the caret back into the source. */
+class TableWidget extends WidgetType {
+  constructor(rows) {
+    super()
+    this.rows = rows
+  }
+
+  eq(other) {
+    return JSON.stringify(other.rows) === JSON.stringify(this.rows)
+  }
+
+  toDOM() {
+    const table = document.createElement('table')
+    table.className = 'cm-table'
+    const [header, ...body] = this.rows
+    if (header) {
+      const thead = document.createElement('thead')
+      const tr = document.createElement('tr')
+      for (const cell of header) {
+        const th = document.createElement('th')
+        th.textContent = cell
+        tr.appendChild(th)
+      }
+      thead.appendChild(tr)
+      table.appendChild(thead)
+    }
+    const tbody = document.createElement('tbody')
+    for (const row of body) {
+      const tr = document.createElement('tr')
+      for (const cell of row) {
+        const td = document.createElement('td')
+        td.textContent = cell
+        tr.appendChild(td)
+      }
+      tbody.appendChild(tr)
+    }
+    table.appendChild(tbody)
+    return table
+  }
+
+  ignoreEvent() {
+    return false
+  }
+}
+
+function buildTableDecorations(state) {
+  const ranges = tableBlocksFor(state).map((block) =>
+    Decoration.replace({ block: true, widget: new TableWidget(block.rows) }).range(block.from, block.to),
+  )
+  return ranges.length > 0 ? Decoration.set(ranges, true) : Decoration.none
+}
+
+/** Whole-document table rendering; recomputed when the doc or selection moves. */
+function tableField() {
+  return StateField.define({
+    create: (state) => buildTableDecorations(state),
+    update(decorations, transaction) {
+      if (!transaction.docChanged && !transaction.selection) return decorations
+      return buildTableDecorations(transaction.state)
+    },
+    provide: (field) => EditorView.decorations.from(field),
+  })
+}
+
+/** Inline formulas need no whitespace at either edge and no currency trap. */const INLINE_MATH = /\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g
 /** Display formulas are single-line here; a multi-line one keeps its source. */
 const BLOCK_MATH = /\$\$(?!\s)([^$\n]+?)(?<!\s)\$\$/g
 
@@ -111,6 +215,7 @@ const BLOCK_MATH = /\$\$(?!\s)([^$\n]+?)(?<!\s)\$\$/g
 export function collectLiveRanges(state, visible, activeLines) {
   const ranges = []
   const codeBlockLines = new Set()
+  const tableLines = new Set()
   const inlineCode = []
   const push = (kind, from, to, extra) => {
     // Line decorations are zero-width by nature; every other kind needs a span.
@@ -128,6 +233,14 @@ export function collectLiveRanges(state, visible, activeLines) {
         const lineStart = state.doc.lineAt(node.from).from
         const lineNumber = state.doc.lineAt(node.from).number
         const revealed = activeLines.has(lineNumber)
+
+        if (name === 'Table') {
+          // The table renders as one block from the state field; its own lines
+          // take no inline decorations.
+          const last = state.doc.lineAt(node.to).number
+          for (let number = lineNumber; number <= last; number += 1) tableLines.add(number)
+          return false
+        }
 
         if (name === 'InlineCode') inlineCode.push([node.from, node.to])
         if (CODE_BLOCK_NODES.has(name)) {
@@ -175,7 +288,7 @@ export function collectLiveRanges(state, visible, activeLines) {
     const first = state.doc.lineAt(window.from).number
     const last = state.doc.lineAt(window.to).number
     for (let number = first; number <= last; number += 1) {
-      if (activeLines.has(number) || codeBlockLines.has(number)) continue
+      if (activeLines.has(number) || codeBlockLines.has(number) || tableLines.has(number)) continue
       const line = state.doc.line(number)
       if (!line.text.includes('$')) continue
 
@@ -266,6 +379,7 @@ export function createMarkdownEditor(parent, options) {
     keymap.of([...defaultKeymap, ...historyKeymap]),
     markdown({ base: markdownLanguage }),
     EditorView.lineWrapping,
+    tableField(),
     livePreview(options.renderMath),
     EditorView.updateListener.of((update) => {
       if (!update.docChanged || quiet) return

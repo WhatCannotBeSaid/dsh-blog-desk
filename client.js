@@ -15303,6 +15303,17 @@
     let field = state.field(Language.state, false);
     return field ? field.tree : Tree.empty;
   }
+  function ensureSyntaxTree(state, upto, timeout = 50) {
+    var _a2;
+    let parse = (_a2 = state.field(Language.state, false)) === null || _a2 === void 0 ? void 0 : _a2.context;
+    if (!parse)
+      return null;
+    let oldVieport = parse.viewport;
+    parse.updateViewport({ from: 0, to: upto });
+    let result = parse.isDone(upto) || parse.work(timeout, upto) ? parse.tree : null;
+    parse.updateViewport(oldVieport);
+    return result;
+  }
   var DocInput = class {
     /**
     Create an input object for the given document.
@@ -24910,11 +24921,94 @@
       return false;
     }
   };
+  function parseTableRows(text) {
+    const rows = text.split("\n").filter((line) => line.trim() !== "").map(
+      (line) => line.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map((cell) => cell.trim())
+    );
+    if (rows.length < 2) return null;
+    if (!rows[1].every((cell) => /^:?-+:?$/.test(cell))) return null;
+    rows.splice(1, 1);
+    return rows;
+  }
+  function tableBlocksFor(state) {
+    const tree = ensureSyntaxTree(state, state.doc.length, 50) || syntaxTree(state);
+    const blocks = [];
+    tree.iterate({
+      enter: (node) => {
+        if (node.name !== "Table") return;
+        const first = state.doc.lineAt(node.from);
+        const last2 = state.doc.lineAt(Math.max(node.from, node.to - 1));
+        const rows = parseTableRows(state.sliceDoc(first.from, last2.to));
+        if (rows) blocks.push({ from: first.from, to: last2.to, rows });
+        return false;
+      }
+    });
+    return blocks.filter(
+      (block) => !state.selection.ranges.some((range) => range.from <= block.to && range.to >= block.from)
+    );
+  }
+  var TableWidget = class extends WidgetType {
+    constructor(rows) {
+      super();
+      this.rows = rows;
+    }
+    eq(other) {
+      return JSON.stringify(other.rows) === JSON.stringify(this.rows);
+    }
+    toDOM() {
+      const table = document.createElement("table");
+      table.className = "cm-table";
+      const [header, ...body] = this.rows;
+      if (header) {
+        const thead = document.createElement("thead");
+        const tr = document.createElement("tr");
+        for (const cell of header) {
+          const th = document.createElement("th");
+          th.textContent = cell;
+          tr.appendChild(th);
+        }
+        thead.appendChild(tr);
+        table.appendChild(thead);
+      }
+      const tbody = document.createElement("tbody");
+      for (const row of body) {
+        const tr = document.createElement("tr");
+        for (const cell of row) {
+          const td = document.createElement("td");
+          td.textContent = cell;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      return table;
+    }
+    ignoreEvent() {
+      return false;
+    }
+  };
+  function buildTableDecorations(state) {
+    const ranges = tableBlocksFor(state).map(
+      (block) => Decoration.replace({ block: true, widget: new TableWidget(block.rows) }).range(block.from, block.to)
+    );
+    return ranges.length > 0 ? Decoration.set(ranges, true) : Decoration.none;
+  }
+  function tableField() {
+    return StateField.define({
+      create: (state) => buildTableDecorations(state),
+      update(decorations2, transaction) {
+        if (!transaction.docChanged && !transaction.selection) return decorations2;
+        return buildTableDecorations(transaction.state);
+      },
+      provide: (field) => EditorView.decorations.from(field)
+    });
+  }
   var INLINE_MATH = /\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g;
   var BLOCK_MATH = /\$\$(?!\s)([^$\n]+?)(?<!\s)\$\$/g;
   function collectLiveRanges(state, visible, activeLines) {
     const ranges = [];
     const codeBlockLines = /* @__PURE__ */ new Set();
+    const tableLines = /* @__PURE__ */ new Set();
     const inlineCode = [];
     const push = (kind, from, to, extra) => {
       if (kind !== "line" && to <= from) return;
@@ -24930,6 +25024,11 @@
           const lineStart = state.doc.lineAt(node.from).from;
           const lineNumber = state.doc.lineAt(node.from).number;
           const revealed = activeLines.has(lineNumber);
+          if (name2 === "Table") {
+            const last2 = state.doc.lineAt(node.to).number;
+            for (let number2 = lineNumber; number2 <= last2; number2 += 1) tableLines.add(number2);
+            return false;
+          }
           if (name2 === "InlineCode") inlineCode.push([node.from, node.to]);
           if (CODE_BLOCK_NODES.has(name2)) {
             const last2 = state.doc.lineAt(node.to).number;
@@ -24966,7 +25065,7 @@
       const first = state.doc.lineAt(window2.from).number;
       const last2 = state.doc.lineAt(window2.to).number;
       for (let number2 = first; number2 <= last2; number2 += 1) {
-        if (activeLines.has(number2) || codeBlockLines.has(number2)) continue;
+        if (activeLines.has(number2) || codeBlockLines.has(number2) || tableLines.has(number2)) continue;
         const line = state.doc.line(number2);
         if (!line.text.includes("$")) continue;
         const blocks = [...line.text.matchAll(BLOCK_MATH)];
@@ -25035,6 +25134,7 @@
       keymap.of([...defaultKeymap, ...historyKeymap]),
       markdown({ base: markdownLanguage }),
       EditorView.lineWrapping,
+      tableField(),
       livePreview(options.renderMath),
       EditorView.updateListener.of((update) => {
         if (!update.docChanged || quiet) return;
@@ -25433,6 +25533,21 @@
   font-size: 12.5px;
 }
 .bd-live .cm-bullet { color: var(--dsw-alias-label-secondary); }
+.bd-live .cm-table {
+  margin: 4px 0;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.bd-live .cm-table th,
+.bd-live .cm-table td {
+  padding: 4px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  text-align: left;
+}
+.bd-live .cm-table th {
+  background: var(--dsw-alias-bg-layer-1);
+  font-weight: 600;
+}
 .bd-live .cm-math { font-family: var(--dsw-font-mono); }
 .bd-live .cm-math-block { display: inline-block; width: 100%; margin: 2px 0; text-align: center; }
 .bd-live .cm-selectionBackground { background: var(--dsw-alias-bg-layer-2) !important; }

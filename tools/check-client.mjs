@@ -259,7 +259,7 @@ if (typeof globalThis.document === 'undefined') {
 }
 const { EditorState } = await import('@codemirror/state')
 const { markdown, markdownLanguage } = await import('@codemirror/lang-markdown')
-const { collectLiveRanges } = await import('../src/markdown-live.js')
+const { collectLiveRanges, tableBlocksFor } = await import('../src/markdown-live.js')
 
 function rangesFor(text, active = []) {
   const state = EditorState.create({
@@ -288,6 +288,24 @@ if (all.some((item) => item.kind === 'math' && item.text.includes('not math'))) 
 if (all.some((item) => item.kind === 'math' && item.text.includes('5'))) {
   throw new Error('currency read as a formula')
 }
+
+// Tables render as one block, and only while the caret is outside them.
+const tableDoc = '| a | b |\n| --- | --- |\n| 1 | 2 |\n\n正文\n'
+const tableExtensions = [markdown({ base: markdownLanguage })]
+const tableState = EditorState.create({
+  doc: tableDoc,
+  selection: { anchor: tableDoc.length },
+  extensions: tableExtensions,
+})
+const tableBlocks = tableBlocksFor(tableState)
+eq('table parsed', tableBlocks.length, 1)
+eq('table rows', tableBlocks[0].rows, [['a', 'b'], ['1', '2']])
+const insideTable = EditorState.create({
+  doc: tableDoc,
+  selection: { anchor: 2 },
+  extensions: tableExtensions,
+})
+eq('selection reveals the table source', tableBlocksFor(insideTable).length, 0)
 
 const onCursor = rangesFor(liveDoc, [1])
 if (onCursor.some((item) => item.kind === 'hide' && item.from === 0)) {

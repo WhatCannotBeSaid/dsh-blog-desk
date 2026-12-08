@@ -50,7 +50,8 @@ on hover and pins when clicked; one button flips between **Live** (CodeMirror 6 
 Obsidian-style decorations: syntax marks are hidden and the text is styled, while the
 lines the cursor or selection touches show their raw source) and **Source** (plain
 text of the whole file). Live covers h1–h4, bold, italic, strikethrough, inline code,
-links, quotes and lists, and typesets `$…$` / `$$…$$` math through KaTeX loaded from
+links, quotes, lists and pipe tables (rendered as a table block while the caret is
+outside it), and typesets `$…$` / `$$…$$` math through KaTeX loaded from
 the CDN; without the CDN the TeX source stays visible. The file name is the source of
 truth: renaming the file rewrites `title`, and saving keeps the two equal. The
 panel covers the theme's whole front matter schema. Clicking the blog's name opens
@@ -122,7 +123,7 @@ bundle patch 默认 `repoRoot: 'C:\Blog'`。要换仓库，改 `blog-desk` 这�
 模型默认用应用当前的默认模型，面板里可以另选，选择记在浏览器；服务端会先校验再调用。
 `config.llm = { provider, model }` 仍可作为兜底路由。发布按钮先跑仓库自己的 `check-posts`，
 通过后才跑 `publish-post`；失败时把命令的完整输出贴回面板。删除文章会先确认，再移入 Windows 回收站，误点可恢复。
-front matter 收在悬停面板里，点一下固定；一个按钮在「实时 / 源码」间切换：实时是 CodeMirror 6 的 Obsidian 式装饰（语法标记隐藏、文字带样式，光标或选区所在行露出原文），源码是整份纯文本。实时覆盖 h1–h4、加粗、斜体、删除线、行内代码、链接、引用与列表，`$…$`、`$$…$$` 公式经 CDN 的 KaTeX 排版（取不到就显示 TeX 原文）。
+front matter 收在悬停面板里，点一下固定；一个按钮在「实时 / 源码」间切换：实时是 CodeMirror 6 的 Obsidian 式装饰（语法标记隐藏、文字带样式，光标或选区所在行露出原文），源码是整份纯文本。实时覆盖 h1–h4、加粗、斜体、删除线、行内代码、链接、引用、列表与管道表格（光标不在表内时渲染成表格块），`$…$`、`$$…$$` 公式经 CDN 的 KaTeX 排版（取不到就显示 TeX 原文）。
 文件名是唯一来源：改名会重写 `title`，保存时两者保持一致。面板覆盖主题的全部 front matter 字段。
 点站点名会打开原生目录选择器（桌面走 Electron，Web 走宿主选择器），选中的根目录先校验
 `<root>/src/content/posts`，按 profile 记住；没有选择器时退回手输路径。

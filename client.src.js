@@ -388,6 +388,21 @@ window.__ModuleLoader__.load({
   font-size: 12.5px;
 }
 .bd-live .cm-bullet { color: var(--dsw-alias-label-secondary); }
+.bd-live .cm-table {
+  margin: 4px 0;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.bd-live .cm-table th,
+.bd-live .cm-table td {
+  padding: 4px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  text-align: left;
+}
+.bd-live .cm-table th {
+  background: var(--dsw-alias-bg-layer-1);
+  font-weight: 600;
+}
 .bd-live .cm-math { font-family: var(--dsw-font-mono); }
 .bd-live .cm-math-block { display: inline-block; width: 100%; margin: 2px 0; text-align: center; }
 .bd-live .cm-selectionBackground { background: var(--dsw-alias-bg-layer-2) !important; }
