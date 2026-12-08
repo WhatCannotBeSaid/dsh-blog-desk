@@ -33,7 +33,6 @@ window.__ModuleLoader__.load({
         nav: '博客',
         title: '博客写作',
         newPlaceholder: '新文件名，例如 随笔/标题',
-        create: '新建',
         save: '保存',
         saved: '已保存',
         unsaved: '未保存',
@@ -76,7 +75,6 @@ window.__ModuleLoader__.load({
         nav: 'Blog',
         title: 'Blog desk',
         newPlaceholder: 'New file, e.g. notes/title',
-        create: 'New',
         save: 'Save',
         saved: 'Saved',
         unsaved: 'Unsaved',
@@ -334,11 +332,6 @@ window.__ModuleLoader__.load({
 }
 .bd-name:hover { border-color: var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); }
 .bd-name:focus { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-base); }
-.bd-view-toggle {
-  flex: 0 0 auto;
-  height: 24px;
-  padding: 0 10px;
-}
 .bd-editor {
   flex: 1 1 auto;
   min-height: 0;
@@ -1035,8 +1028,12 @@ window.__ModuleLoader__.load({
           }),
           h(
             'button',
-            { className: 'bd-btn', disabled: busy || !newName.trim(), onClick: createFile },
-            t('create'),
+            {
+              type: 'button',
+              className: 'bd-btn',
+              onClick: () => setView(view === 'form' ? 'source' : 'form'),
+            },
+            t(view === 'form' ? 'formView' : 'sourceView'),
           ),
           h(
             'button',
@@ -1118,15 +1115,6 @@ window.__ModuleLoader__.load({
                       },
                       onBlur: () => commitRename(),
                     }),
-                    h(
-                      'button',
-                      {
-                        type: 'button',
-                        className: 'bd-btn bd-view-toggle',
-                        onClick: () => setView(view === 'form' ? 'source' : 'form'),
-                      },
-                      t(view === 'form' ? 'formView' : 'sourceView'),
-                    ),
                   ),
                   current && view === 'form' && front !== null && (pinned || hovering)
                     ? h(
