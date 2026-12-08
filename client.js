@@ -25696,10 +25696,18 @@ ${indent}${next} ` };
   min-height: 0;
   background: transparent;
   color: inherit;
-  /* Prose follows the host's prose family (font plugins style [data-dss-prose]); the
-     probe in the panel reads it because no CSS variable exposes it. */
-  font-family: var(--bd-prose-font, var(--dsw-font-family, inherit));
+  font-family: inherit;
   font-size: 15px;
+}
+/* The host marks prose with [data-dss-prose]; font plugins style its descendants
+   with !important. Code keeps the host's code family, so it overrides by
+   specificity rather than by stylesheet order. */
+.bd-live[data-dss-prose] .cm-codeblock,
+.bd-live[data-dss-prose] .cm-code,
+.bd-live[data-dss-prose] .cm-math,
+.bd-live[data-dss-prose] .cm-math-block,
+.bd-live[data-dss-prose] .cm-table code {
+  font-family: var(--ds-font-family-code, monospace) !important;
 }
 .bd-live .cm-editor.cm-focused { outline: none; }
 .bd-live .cm-scroller {
@@ -26000,20 +26008,6 @@ ${body}`;
         });
         return katexPromise;
       }
-      function probeProseFont() {
-        if (typeof document === "undefined" || !document.body) return "";
-        const probe = document.createElement("div");
-        probe.setAttribute("data-dss-prose", "");
-        probe.setAttribute("aria-hidden", "true");
-        probe.style.cssText = "position:absolute;left:-10000px;top:0;width:1px;height:1px;overflow:hidden";
-        const inner = document.createElement("span");
-        inner.textContent = "\u5B57\u4F53";
-        probe.appendChild(inner);
-        document.body.appendChild(probe);
-        const family = getComputedStyle(inner).fontFamily || "";
-        probe.remove();
-        return family;
-      }
       function Desk({ t: t2, uiWorkspace }) {
         const [posts, setPosts] = useState([]);
         const [siteRoot, setSiteRoot] = useState("");
@@ -26040,7 +26034,6 @@ ${body}`;
         const [query, setQuery] = useState("");
         const [pending, setPending] = useState(null);
         const editorRef = useRef(null);
-        const proseRef = useRef(null);
         const cmHostRef = useRef(null);
         const cmApi = useRef(null);
         const cmBody = useRef("");
@@ -26110,12 +26103,6 @@ ${body}`;
           }
         }, [content2, current, refresh, t2]);
         const save = useCallback(async (quiet) => doSave(quiet === true), [doSave]);
-        useEffect(() => {
-          const root = proseRef.current;
-          if (!root) return;
-          const family = probeProseFont();
-          if (family) root.style.setProperty("--bd-prose-font", family);
-        }, []);
         useEffect(() => {
           if (!current || !dirty) return void 0;
           const timer = setTimeout(() => {
@@ -26833,7 +26820,12 @@ ${next.map((tag) => `  - ${bdString(tag)}`).join("\n")}` : "tags: []"
                   )
                 ) : null
               ) : null,
-              view === "live" ? h("div", { className: "bd-live", ref: cmHostRef, "aria-label": t2("title") }) : h("textarea", {
+              view === "live" ? h("div", {
+                className: "bd-live",
+                ref: cmHostRef,
+                "data-dss-prose": "",
+                "aria-label": t2("title")
+              }) : h("textarea", {
                 ref: editorRef,
                 className: "bd-editor",
                 value: content2,
@@ -26941,7 +26933,7 @@ ${next.map((tag) => `  - ${bdString(tag)}`).join("\n")}` : "tags: []"
             )
           );
         }
-        return h("div", { className: "bd-root", onKeyDown, ref: proseRef }, ...children);
+        return h("div", { className: "bd-root", onKeyDown }, ...children);
       }
       function makeIcon(openPanel) {
         return function BlogDeskIcon(props) {

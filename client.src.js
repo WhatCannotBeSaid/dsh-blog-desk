@@ -415,10 +415,18 @@ window.__ModuleLoader__.load({
   min-height: 0;
   background: transparent;
   color: inherit;
-  /* Prose follows the host's prose family (font plugins style [data-dss-prose]); the
-     probe in the panel reads it because no CSS variable exposes it. */
-  font-family: var(--bd-prose-font, var(--dsw-font-family, inherit));
+  font-family: inherit;
   font-size: 15px;
+}
+/* The host marks prose with [data-dss-prose]; font plugins style its descendants
+   with !important. Code keeps the host's code family, so it overrides by
+   specificity rather than by stylesheet order. */
+.bd-live[data-dss-prose] .cm-codeblock,
+.bd-live[data-dss-prose] .cm-code,
+.bd-live[data-dss-prose] .cm-math,
+.bd-live[data-dss-prose] .cm-math-block,
+.bd-live[data-dss-prose] .cm-table code {
+  font-family: var(--ds-font-family-code, monospace) !important;
 }
 .bd-live .cm-editor.cm-focused { outline: none; }
 .bd-live .cm-scroller {
@@ -748,29 +756,6 @@ window.__ModuleLoader__.load({
       return katexPromise
     }
 
-    /**
-     * The host's prose family, read from a probe element the host styles the
-     * same way. Font plugins (dsh-fonttune) apply their conversation stack to
-     * `[data-dss-prose]` with `!important` and expose no CSS variable, so this
-     * is the only way to follow the configured font instead of guessing it.
-     */
-    function probeProseFont() {
-      if (typeof document === 'undefined' || !document.body) return ''
-      const probe = document.createElement('div')
-      probe.setAttribute('data-dss-prose', '')
-      probe.setAttribute('aria-hidden', 'true')
-      probe.style.cssText = 'position:absolute;left:-10000px;top:0;width:1px;height:1px;overflow:hidden'
-      // Font plugins style the prose DESCENDANTS (`[data-dss-prose] *`), so the
-      // family has to be read from a child, not from the probe itself.
-      const inner = document.createElement('span')
-      inner.textContent = '字体'
-      probe.appendChild(inner)
-      document.body.appendChild(probe)
-      const family = getComputedStyle(inner).fontFamily || ''
-      probe.remove()
-      return family
-    }
-
     function Desk({ t, uiWorkspace }) {
       const [posts, setPosts] = useState([])
       const [siteRoot, setSiteRoot] = useState('')
@@ -811,7 +796,6 @@ window.__ModuleLoader__.load({
       // Non-null while the publish confirmation is open.
       const [pending, setPending] = useState(null)
       const editorRef = useRef(null)
-      const proseRef = useRef(null)
       const cmHostRef = useRef(null)
       const cmApi = useRef(null)
       const cmBody = useRef('')
@@ -898,15 +882,6 @@ window.__ModuleLoader__.load({
       }, [content, current, refresh, t])
 
       const save = useCallback(async (quiet) => doSave(quiet === true), [doSave])
-
-      // The prose family is read once per mount: a font plugin may change while
-      // the panel is closed, and reopening the panel picks the new stack up.
-      useEffect(() => {
-        const root = proseRef.current
-        if (!root) return
-        const family = probeProseFont()
-        if (family) root.style.setProperty('--bd-prose-font', family)
-      }, [])
 
       // Autosave: typing settles for a moment, then the draft lands on disk.
       // The two-second beat leaves room for a burst of keys; a locked write
@@ -1708,7 +1683,12 @@ window.__ModuleLoader__.load({
                 )
               : null,
             view === 'live'
-              ? h('div', { className: 'bd-live', ref: cmHostRef, 'aria-label': t('title') })
+              ? h('div', {
+                  className: 'bd-live',
+                  ref: cmHostRef,
+                  'data-dss-prose': '',
+                  'aria-label': t('title'),
+                })
               : h('textarea', {
                   ref: editorRef,
                   className: 'bd-editor',
@@ -1828,7 +1808,7 @@ window.__ModuleLoader__.load({
         )
       }
 
-      return h('div', { className: 'bd-root', onKeyDown, ref: proseRef }, ...children)
+      return h('div', { className: 'bd-root', onKeyDown }, ...children)
     }
 
     /** Navigation icon: a page with a pen stroke, in the host's current color. */
