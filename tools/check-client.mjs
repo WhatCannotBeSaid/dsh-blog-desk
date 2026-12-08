@@ -77,8 +77,8 @@ const fakeCtx = {
 }
 
 // Hook values in call order: posts, root, current, content, dirty, busy,
-// status, newName, publishing, publishResult, tagText, view, nameText,
-// hovering, pinned, listOpen, modelRoutes, modelKeyValue.
+// status, newName, publishing, publishResult, tagText, nameText, hovering,
+// pinned, listOpen, modelRoutes, modelKeyValue.
 const preset = [
   ['测试.md'],
   'C:\\Blog\\src\\content\\posts',
@@ -91,7 +91,6 @@ const preset = [
   false,
   null,
   '',
-  'form',
   '测试',
   false,
   false,
@@ -129,23 +128,17 @@ if (typeof registered.main !== 'function') throw new Error('main slot was not re
 registered.main()
 if (created < 5) throw new Error(`page rendered too little (${created} elements)`)
 
-// The source view has its own render branch; mount it too.
-preset[11] = 'source'
-presetIndex = 0
-registered.main()
-
 // The pinned metadata panel is the other branch of the same header.
-preset[11] = 'form'
-preset[14] = true
+preset[13] = true
 presetIndex = 0
 registered.main()
 
 // The model picker renders only with a route list.
-preset[16] = {
+preset[15] = {
   default: { provider: 'p', model: 'm' },
   routes: [{ provider: 'p', name: 'P', models: [{ id: 'm', name: 'M' }] }],
 }
-preset[17] = 'p\u0001m'
+preset[16] = 'p\u0001m'
 presetIndex = 0
 registered.main()
 console.log('page render OK')

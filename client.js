@@ -60,8 +60,6 @@ window.__ModuleLoader__.load({
         model: '模型',
         modelDefault: '默认模型',
         fillFirst: '先点「补全 YAML」补出 front matter，再用表单编辑',
-        formView: '表单',
-        sourceView: '源码',
         fileName: '文件名',
         renamed: '已重命名',
         close: '关闭',
@@ -101,8 +99,6 @@ window.__ModuleLoader__.load({
         model: 'Model',
         modelDefault: 'Default model',
         fillFirst: 'Fill YAML first to get front matter, then use the form',
-        formView: 'Form',
-        sourceView: 'Source',
         fileName: 'File name',
         renamed: 'Renamed',
         close: 'Close',
@@ -316,27 +312,6 @@ window.__ModuleLoader__.load({
 }
 .bd-name:hover { border-color: var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); }
 .bd-name:focus { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-base); }
-.bd-view {
-  flex: 0 0 auto;
-  display: flex;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.bd-view__btn {
-  height: 22px;
-  padding: 0 8px;
-  border: 0;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-.bd-view__btn.is-active {
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-primary);
-}
 .bd-editor {
   flex: 1 1 auto;
   min-height: 0;
@@ -586,9 +561,6 @@ window.__ModuleLoader__.load({
       // Tags are typed as text, so the field keeps its own text while the
       // separator is still being entered; the source is patched on every change.
       const [tagText, setTagText] = useState('')
-      // The form owns the front matter; the source box shows the body only,
-      // while the source view still exposes the whole file for hand edits.
-      const [view, setView] = useState('form')
       // The editable file name; the title is derived from it, never typed.
       const [nameText, setNameText] = useState('')
       // The metadata panel peeks on hover and stays only when pinned.
@@ -1043,32 +1015,8 @@ window.__ModuleLoader__.load({
                       },
                       onBlur: () => commitRename(),
                     }),
-                    front !== null
-                      ? h(
-                          'div',
-                          { className: 'bd-view', role: 'group', 'aria-label': t('formView') },
-                          h(
-                            'button',
-                            {
-                              type: 'button',
-                              className: `bd-view__btn${view === 'form' ? ' is-active' : ''}`,
-                              onClick: () => setView('form'),
-                            },
-                            t('formView'),
-                          ),
-                          h(
-                            'button',
-                            {
-                              type: 'button',
-                              className: `bd-view__btn${view === 'source' ? ' is-active' : ''}`,
-                              onClick: () => setView('source'),
-                            },
-                            t('sourceView'),
-                          ),
-                        )
-                      : null,
                   ),
-                  current && view === 'form' && front !== null && (pinned || hovering)
+                  current && front !== null && (pinned || hovering)
                     ? h(
                         'div',
                         {
@@ -1271,7 +1219,7 @@ window.__ModuleLoader__.load({
                     : null,
                 )
               : null,
-            current && view === 'form' && front === null
+            current && front === null
               ? h(
                   'div',
                   { className: 'bd-form bd-form--hint' },
@@ -1282,7 +1230,7 @@ window.__ModuleLoader__.load({
             h('textarea', {
               ref: editorRef,
               className: 'bd-editor',
-              value: view === 'form' && front !== null ? split.body : content,
+              value: front !== null ? split.body : content,
               disabled: !current,
               readOnly: busy,
               spellCheck: false,
@@ -1290,9 +1238,9 @@ window.__ModuleLoader__.load({
               'aria-label': t('title'),
               onChange: (event) => {
                 const next = event.target.value
-                // In form view the box holds the body; the front matter is
-                // rebuilt from what the form owns.
-                setContent(front !== null && view === 'form' ? bdJoin(front, next, split.bom) : next)
+                // The box holds the body; the front matter is rebuilt from the
+                // panel, so one save carries both.
+                setContent(front !== null ? bdJoin(front, next, split.bom) : next)
                 setDirty(true)
               },
             }),
