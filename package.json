@@ -33,6 +33,10 @@
   "engines": {
     "node": ">=20"
   },
+  "scripts": {
+    "build": "node tools/build-client.mjs",
+    "check": "node tools/check-client.mjs"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
@@ -44,5 +48,13 @@
         "@deepseek-ai/dsh-client-ui-sidebar"
       ]
     }
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "esbuild": "^0.28.2"
   }
 }

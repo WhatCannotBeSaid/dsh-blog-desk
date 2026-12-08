@@ -8,15 +8,30 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
+import { build } from 'esbuild'
 
 const root = path.dirname(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')))
+
+// The browser half is a bundle now; always verify the built artifact.
+await build({
+  absWorkingDir: root,
+  entryPoints: ['client.src.js'],
+  bundle: true,
+  format: 'iife',
+  target: 'es2022',
+  outfile: 'client.js',
+  legalComments: 'none',
+  logLevel: 'warning',
+})
+
 const source = readFileSync(path.join(root, 'client.js'), 'utf8')
 
 let loaded = null
 const nodes = new Map()
 const documentStub = {
+  documentElement: { style: {} },
   getElementById: (id) => nodes.get(id) || null,
-  createElement: () => ({ id: '', textContent: '', parentNode: null, remove() {} }),
+  createElement: () => ({ id: '', textContent: '', style: {}, parentNode: null, remove() {} }),
   head: {
     appendChild(node) {
       if (node && node.id) nodes.set(node.id, node)
@@ -33,6 +48,7 @@ vm.runInNewContext(
         },
       },
     },
+    navigator: { userAgent: 'node', vendor: '', platform: '' },
     console,
     document: documentStub,
   },
@@ -162,13 +178,14 @@ registered.main()
 console.log('page render OK')
 
 // The form's front matter helpers are pure functions; exercise the shipped
-// source text itself instead of a copy.
-const regionStart = source.indexOf('// #region front matter helpers')
-const regionEnd = source.indexOf('// #endregion')
+// source text itself (the bundle drops comments, so read the entry file).
+const entry = readFileSync(path.join(root, 'client.src.js'), 'utf8')
+const regionStart = entry.indexOf('// #region front matter helpers')
+const regionEnd = entry.indexOf('// #endregion')
 if (regionStart === -1 || regionEnd === -1) throw new Error('front matter helper region missing')
 const helperSandbox = {}
 vm.createContext(helperSandbox)
-vm.runInContext(source.slice(regionStart, regionEnd), helperSandbox, { filename: 'front-matter-helpers.js' })
+vm.runInContext(entry.slice(regionStart, regionEnd), helperSandbox, { filename: 'front-matter-helpers.js' })
 
 const { bdSplit, bdScalar, bdList, bdBool, bdWriteField, bdJoin, splitTags } = helperSandbox
 if (typeof bdWriteField !== 'function') throw new Error('helper extraction failed')
@@ -235,22 +252,35 @@ if (!bodyEdit.startsWith('---\ntitle: 手写标题') || !bodyEdit.endsWith('---\
 
 console.log('front matter helpers OK')
 
-// The live preview renders a deliberately small Markdown subset; the checks
-// that matter are escaping and the math placeholders the typesetter reads.
-const mdStart = source.indexOf('// #region markdown renderer')
-const mdEnd = source.indexOf('// #endregion', mdStart)
-vm.runInContext(source.slice(mdStart, mdEnd), helperSandbox, { filename: 'markdown-renderer.js' })
-const { renderMarkdown } = helperSandbox
-const html = renderMarkdown(
-  '# 标题\n\n**粗** 和 `a<b`\n\n<script>x</script>\n\n[a](javascript:alert(1))\n\n$x^2$\n\n$$\na+b\n$$\n',
-)
-if (!html.includes('<h1>标题</h1>')) throw new Error('heading missing')
-if (!html.includes('<strong>粗</strong>')) throw new Error('strong missing')
-if (!html.includes('&lt;script&gt;')) throw new Error('raw html not escaped')
-if (html.includes('javascript:')) throw new Error('dangerous link kept')
-if (!html.includes('data-tex="x^2"')) throw new Error('inline math placeholder missing')
-if (!html.includes('data-tex="a+b"')) throw new Error('block math placeholder missing')
-const listHtml = renderMarkdown('- 一\n- 二\n\n1. 甲\n2. 乙')
-if (!listHtml.includes('<ul><li>一</li><li>二</li></ul>')) throw new Error('bullet list broken')
-if (!listHtml.includes('<ol><li>甲</li><li>乙</li></ol>')) throw new Error('ordered list broken')
-console.log('markdown renderer OK')
+// Live-view decorations: hiding marks away from the cursor line is the rule
+// that makes the editor behave like Obsidian, so pin it down.
+if (typeof globalThis.document === 'undefined') {
+  globalThis.document = { documentElement: { style: {} }, createElement: () => ({ style: {} }) }
+}
+const { EditorState } = await import('@codemirror/state')
+const { markdown, markdownLanguage } = await import('@codemirror/lang-markdown')
+const { collectLiveRanges } = await import('../src/markdown-live.js')
+
+const liveState = EditorState.create({
+  doc: '# 标题\n\n**加粗** 和 $x^2$\n',
+  extensions: [markdown({ base: markdownLanguage })],
+})
+const viewport = [{ from: 0, to: liveState.doc.length }]
+const all = collectLiveRanges(liveState, viewport, new Set())
+if (!all.some((item) => item.kind === 'hide' && item.from === 0 && item.to === 1)) {
+  throw new Error('heading mark not hidden')
+}
+if (!all.some((item) => item.kind === 'mark' && item.name === 'StrongEmphasis')) {
+  throw new Error('strong text not styled')
+}
+if (!all.some((item) => item.kind === 'math' && item.text === 'x^2')) {
+  throw new Error('inline math not captured')
+}
+const onCursor = collectLiveRanges(liveState, viewport, new Set([1]))
+if (onCursor.some((item) => item.kind === 'hide' && item.from === 0)) {
+  throw new Error('cursor line still hid its own mark')
+}
+if (!onCursor.some((item) => item.kind === 'hide' && item.to === 8)) {
+  throw new Error('other lines stopped rendering')
+}
+console.log('live decorations OK')

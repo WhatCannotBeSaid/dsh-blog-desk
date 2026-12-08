@@ -46,10 +46,11 @@ publish button runs the repository's own `check-posts` first and only then
 `publish-post`; a failure returns the full command output to the page. Deleting a
 post sends the file to the Windows recycle bin after a confirmation, so an
 accidental click stays recoverable. The front matter is a form that peeks
-on hover and pins when clicked; one button flips between **Live** (typora-style editing:
-every row is rendered, the row being edited shows its source, Enter splits a row and
-Backspace at its start merges) and **Source** (the whole raw file). The preview covers a
-small Markdown subset and typesets `$…$` / `$$…$$` math through KaTeX loaded from
+on hover and pins when clicked; one button flips between **Live** (CodeMirror 6 with
+Obsidian-style decorations: syntax marks are hidden and the text is styled, while the
+lines the cursor or selection touches show their raw source) and **Source** (plain
+text of the whole file). Live covers h1–h4, bold, italic, strikethrough, inline code,
+links, quotes and lists, and typesets `$…$` / `$$…$$` math through KaTeX loaded from
 the CDN; without the CDN the TeX source stays visible. The file name is the source of
 truth: renaming the file rewrites `title`, and saving keeps the two equal. The
 panel covers the theme's whole front matter schema. Clicking the blog's name opens
@@ -57,15 +58,22 @@ the native folder chooser (Electron on the desktop app, the Host chooser on Web)
 and adopts the picked root, checking `<root>/src/content/posts` first; the choice
 is remembered per profile, and a missing chooser falls back to typing the path.
 A list toggle folds the
-left column away. A `.pages.yml` is not consumed yet. Editing is plain text with
-monospace styling — no rendered preview, because a live preview of an UnoCSS theme
-is not trustworthy outside a real build.
+left column away. A `.pages.yml` is not consumed yet. Live renders Markdown structure
+only — it is not the site's theme styling, which needs a real Astro build.
+
+## Development
+
+`client.js` is a build artifact: `client.src.js` plus `src/markdown-live.js` are
+bundled by esbuild (`pnpm build`), with CodeMirror and the language packages inlined.
+`pnpm check` rebuilds and runs the verification gate, which loads the bundle in a VM,
+mounts the page against a stub React, and asserts the decoration rules.
 
 ## Boundaries
 
-The browser half never touches the filesystem. Five Host routes under `/blog-desk`
+The browser half never touches the filesystem. Eight Host routes under `/blog-desk`
 do the work: list (`posts`), read and write (`file`), fill (`frontmatter`), rename
-(`rename`) and publish (`publish`). Each file route resolves the requested path
+(`rename`), delete (`delete`), publish (`publish`), model choices (`models`) and the
+blog root (`root`). Each file route resolves the requested path
 against `<repoRoot>/src/content/posts` and rejects anything that escapes it, and
 only `.md` files are listed or written. The publish route runs two fixed package
 scripts in the repository root — it accepts no command from the page.
@@ -114,16 +122,22 @@ bundle patch 默认 `repoRoot: 'C:\Blog'`。要换仓库，改 `blog-desk` 这�
 模型默认用应用当前的默认模型，面板里可以另选，选择记在浏览器；服务端会先校验再调用。
 `config.llm = { provider, model }` 仍可作为兜底路由。发布按钮先跑仓库自己的 `check-posts`，
 通过后才跑 `publish-post`；失败时把命令的完整输出贴回面板。删除文章会先确认，再移入 Windows 回收站，误点可恢复。
-front matter 收在悬停面板里，点一下固定；一个按钮在「实时 / 源码」间切换：实时是逐行所见即所得（每行渲染，正在编辑的那行显示源码，回车拆行、行首退格并回上一行），源码是整份原文。
+front matter 收在悬停面板里，点一下固定；一个按钮在「实时 / 源码」间切换：实时是 CodeMirror 6 的 Obsidian 式装饰（语法标记隐藏、文字带样式，光标或选区所在行露出原文），源码是整份纯文本。实时覆盖 h1–h4、加粗、斜体、删除线、行内代码、链接、引用与列表，`$…$`、`$$…$$` 公式经 CDN 的 KaTeX 排版（取不到就显示 TeX 原文）。
 文件名是唯一来源：改名会重写 `title`，保存时两者保持一致。面板覆盖主题的全部 front matter 字段。
 点站点名会打开原生目录选择器（桌面走 Electron，Web 走宿主选择器），选中的根目录先校验
 `<root>/src/content/posts`，按 profile 记住；没有选择器时退回手输路径。
 列表可折叠。暂不读取 `.pages.yml`。
-编辑是等宽纯文本，没有实时渲染预览——UnoCSS 主题的实时预览在 `astro dev` 下不可信。
+实时只渲染 Markdown 结构，不是站点主题样式——真实样式要过 Astro 构建。
+
+## 开发
+
+`client.js` 是构建产物：`client.src.js` 与 `src/markdown-live.js` 由 esbuild 打包（`pnpm build`），
+CodeMirror 与语言包全部内联。`pnpm check` 会先重建再跑验证门：在 VM 里加载产物、用桩 React 挂载页面、
+并断言装饰规则。
 
 ## 边界
 
-浏览器侧不碰文件系统。`/blog-desk` 下五条 Host 路由分别负责列表、读取/写入、补全、改名、发布。
+浏览器侧不碰文件系统。`/blog-desk` 下八条 Host 路由分别负责列表、读取/写入、补全、改名、删除、发布、模型清单与博客根。
 文件路由都把请求路径解析到 `<仓库根>/src/content/posts` 内，越界一律拒绝，且只认 `.md`。
 发布路由只在仓库根跑两条固定的 package 脚本，不接受页面上传来的命令。
 
