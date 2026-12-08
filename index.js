@@ -11,6 +11,7 @@
 import fs from 'node:fs/promises'
 import { statSync } from 'node:fs'
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
 import path from 'node:path'
 
@@ -32,6 +33,14 @@ const MAX_OUTPUT_BYTES = 256 * 1024
 const AI_EXCERPT_CHARS = 4000
 /** One suggestion call may take this long. */
 const AI_TIMEOUT_MS = 60 * 1000
+/**
+ * One routing id for this plugin instance.
+ *
+ * The pi-ai adapter forwards `sessionId` to the provider, and the opencode
+ * gateway rejects any request without its `x-opencode-session` header; a plain
+ * auxiliary call has no Session, so it carries this stable id instead.
+ */
+const AI_SESSION_ID = randomUUID()
 const AI_SYSTEM_PROMPT = [
   '你是中文博客编辑。只输出一个 JSON 对象，不要 Markdown 代码块，不要解释。',
   '字段：category（一个 2～6 字的类别名，若能归入给出的候选分类就用候选分类原文）、',
@@ -298,6 +307,7 @@ async function suggestWithModel(io, input) {
     const request = {
       provider: route.provider,
       model: route.model,
+      sessionId: AI_SESSION_ID,
       system: AI_SYSTEM_PROMPT,
       messages: [
         {
