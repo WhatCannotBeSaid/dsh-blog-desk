@@ -26006,9 +26006,11 @@ ${body}`;
         probe.setAttribute("data-dss-prose", "");
         probe.setAttribute("aria-hidden", "true");
         probe.style.cssText = "position:absolute;left:-10000px;top:0;width:1px;height:1px;overflow:hidden";
-        probe.textContent = "\u5B57\u4F53";
+        const inner = document.createElement("span");
+        inner.textContent = "\u5B57\u4F53";
+        probe.appendChild(inner);
         document.body.appendChild(probe);
-        const family = getComputedStyle(probe).fontFamily || "";
+        const family = getComputedStyle(inner).fontFamily || "";
         probe.remove();
         return family;
       }

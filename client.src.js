@@ -760,9 +760,13 @@ window.__ModuleLoader__.load({
       probe.setAttribute('data-dss-prose', '')
       probe.setAttribute('aria-hidden', 'true')
       probe.style.cssText = 'position:absolute;left:-10000px;top:0;width:1px;height:1px;overflow:hidden'
-      probe.textContent = '字体'
+      // Font plugins style the prose DESCENDANTS (`[data-dss-prose] *`), so the
+      // family has to be read from a child, not from the probe itself.
+      const inner = document.createElement('span')
+      inner.textContent = '字体'
+      probe.appendChild(inner)
       document.body.appendChild(probe)
-      const family = getComputedStyle(probe).fontFamily || ''
+      const family = getComputedStyle(inner).fontFamily || ''
       probe.remove()
       return family
     }
