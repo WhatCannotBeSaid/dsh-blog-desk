@@ -2,8 +2,8 @@
 
 A writing desk for an Astro blog, inside DeepSeek Harness. It adds one icon to the
 sidebar navigation and one page to the main column: the page lists the Markdown
-posts under `<repo>/src/content/posts`, opens one for editing, saves it with
-`Ctrl+S`, and creates new files. One button fills the front-matter fields a post is
+posts under `<repo>/src/content/posts`, opens one for editing, saves it as you
+type (a pause lands the draft; `Ctrl+S` forces a save), and creates new files. One button fills the front-matter fields a post is
 missing; another validates the posts, commits them and pushes — the site build
 stays with the blog's own pipeline.
 
@@ -77,7 +77,7 @@ MIT.
 
 给 Astro 博客用的写作面板，装在 DeepSeek Harness 里。左栏导航区多一个图标，
 主区域多一页：列出 `<仓库根>/src/content/posts` 下的 Markdown 文章，点开即可编辑，
-`Ctrl+S` 保存，也能新建文件；「补全 YAML」让模型补齐缺失的内容字段（必填字段先按规则写），「发布」负责校验、提交与推送，构建仍交给博客自己的流水线。
+`Ctrl+S` 可强制保存，输入停顿时也会自动落盘，也能新建文件；「补全 YAML」让模型补齐缺失的内容字段（必填字段先按规则写），「发布」负责校验、提交与推送，构建仍交给博客自己的流水线。
 
 博客仓库位置是配置项，不是代码里的常量。
 

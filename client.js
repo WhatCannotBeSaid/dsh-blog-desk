@@ -33,7 +33,6 @@ window.__ModuleLoader__.load({
         nav: '博客',
         title: '博客写作',
         newPlaceholder: '新文件名，例如 随笔/标题',
-        save: '保存',
         saved: '已保存',
         unsaved: '未保存',
         publish: '发布',
@@ -77,7 +76,6 @@ window.__ModuleLoader__.load({
         nav: 'Blog',
         title: 'Blog desk',
         newPlaceholder: 'New file, e.g. notes/title',
-        save: 'Save',
         saved: 'Saved',
         unsaved: 'Unsaved',
         publish: 'Publish',
@@ -636,13 +634,15 @@ window.__ModuleLoader__.load({
         }
       }, [t])
 
-      const save = useCallback(async () => {
+      const doSave = useCallback(async (silent) => {
         if (!current || lockRef.current) return false
         lockRef.current = true
         // The title is derived from the file name: saving keeps the two equal.
         const submitted = bdWriteField(content, 'title', `title: ${bdString(baseName(current))}`)
         try {
-          setBusy(true)
+          // The quiet path (autosave) must not touch `busy`: that flag makes the
+          // textarea read-only, so a short save would swallow keystrokes.
+          if (!silent) setBusy(true)
           await api(`${API}/file`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
@@ -659,9 +659,22 @@ window.__ModuleLoader__.load({
           return false
         } finally {
           lockRef.current = false
-          setBusy(false)
+          if (!silent) setBusy(false)
         }
       }, [content, current, refresh, t])
+
+      const save = useCallback(async (quiet) => doSave(quiet === true), [doSave])
+
+      // Autosave: typing settles for a moment, then the draft lands on disk.
+      // The two-second beat leaves room for a burst of keys; a locked write
+      // (fill or publish in flight) skips this round and the next edit retries.
+      useEffect(() => {
+        if (!current || !dirty) return undefined
+        const timer = setTimeout(() => {
+          if (!lockRef.current) save(true)
+        }, 800)
+        return () => clearTimeout(timer)
+      }, [content, current, dirty, save])
 
       const fill = useCallback(async () => {
         if (!current || lockRef.current) return
@@ -1055,15 +1068,6 @@ window.__ModuleLoader__.load({
             'button',
             { className: 'bd-btn', disabled: busy || !current, onClick: remove },
             t('delete'),
-          ),
-          h(
-            'button',
-            {
-              className: 'bd-btn',
-              disabled: busy || !current || !dirty,
-              onClick: save,
-            },
-            t('save'),
           ),
           h(
             'button',
