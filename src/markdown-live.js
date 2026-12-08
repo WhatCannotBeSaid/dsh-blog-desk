@@ -332,7 +332,11 @@ export function collectLiveRanges(state, visible, activeLines) {
     ranges.push({ kind, from, to, ...extra })
   }
 
-  const tree = syntaxTree(state)
+  // The tree may not have parsed the viewport yet (no view drives the parser,
+  // and the parser works in chunks); force a bounded parse so code fences are
+  // known before the formula scan runs.
+  const upto = visible.length > 0 ? visible[visible.length - 1].to : state.doc.length
+  const tree = ensureSyntaxTree(state, upto, 50) || syntaxTree(state)
   for (const window of visible) {
     tree.iterate({
       from: window.from,

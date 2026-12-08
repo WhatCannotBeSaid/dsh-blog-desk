@@ -25101,7 +25101,8 @@
       if (kind !== "line" && to <= from) return;
       ranges.push({ kind, from, to, ...extra });
     };
-    const tree = syntaxTree(state);
+    const upto = visible.length > 0 ? visible[visible.length - 1].to : state.doc.length;
+    const tree = ensureSyntaxTree(state, upto, 50) || syntaxTree(state);
     for (const window2 of visible) {
       tree.iterate({
         from: window2.from,
