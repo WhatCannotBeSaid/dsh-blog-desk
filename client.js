@@ -348,6 +348,34 @@ window.__ModuleLoader__.load({
   overflow-wrap: anywhere;
 }
 .bd-preview > :first-child { margin-top: 0; }
+.bd-row { min-height: 1.75em; cursor: text; border-radius: 3px; }
+.bd-row:hover { background: var(--dsw-alias-bg-layer-1); }
+.bd-row > :first-child { margin-top: 0; }
+.bd-row > :last-child { margin-bottom: 0; }
+.bd-row-code {
+  margin: 0;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-family: var(--dsw-font-mono);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  cursor: text;
+}
+.bd-row-code:hover { background: var(--dsw-alias-bg-layer-1); }
+.bd-row-edit {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 1.75em;
+  padding: 0 4px;
+  border: 1px solid var(--dsw-alias-brand-primary);
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
 .bd-preview h1, .bd-preview h2, .bd-preview h3, .bd-preview h4 {
   margin: 1.1em 0 0.45em;
   font-weight: 600;
@@ -356,11 +384,11 @@ window.__ModuleLoader__.load({
 .bd-preview h1 { font-size: 1.5em; }
 .bd-preview h2 { font-size: 1.25em; }
 .bd-preview h3 { font-size: 1.1em; }
-.bd-preview p { margin: 0.6em 0; }
-.bd-preview ul, .bd-preview ol { margin: 0.6em 0; padding-left: 1.5em; }
+.bd-preview p { margin: 0; }
+.bd-preview ul, .bd-preview ol { margin: 0; padding-left: 1.5em; }
 .bd-preview li { margin: 0.2em 0; }
 .bd-preview blockquote {
-  margin: 0.7em 0;
+  margin: 0.25em 0;
   padding: 0.1em 0 0.1em 12px;
   border-left: 2px solid var(--dsw-alias-border-l1);
   color: var(--dsw-alias-label-secondary);
@@ -373,7 +401,7 @@ window.__ModuleLoader__.load({
   font-size: 0.92em;
 }
 .bd-preview .bd-code {
-  margin: 0.7em 0;
+  margin: 0.25em 0;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 6px;
@@ -830,10 +858,12 @@ window.__ModuleLoader__.load({
       const [siteTitle, setSiteTitle] = useState('')
       // Non-null while a root path is typed by hand (native picker unavailable).
       const [rootEdit, setRootEdit] = useState(null)
-      // Body markup rendered shortly after typing stops.
-      const [previewHtml, setPreviewHtml] = useState('')
+      // The row being edited shows its source; every other row is rendered.
+      const [activeRow, setActiveRow] = useState(null)
+      // Where the caret must land when a split or merge moves the editing row.
+      const pendingCaret = useRef(null)
       const editorRef = useRef(null)
-      const previewRef = useRef(null)
+      const liveRef = useRef(null)
       const logRef = useRef(null)
       const metaRef = useRef(null)
       const formRef = useRef(null)
@@ -922,20 +952,12 @@ window.__ModuleLoader__.load({
         return () => clearTimeout(timer)
       }, [content, current, dirty, save])
 
-      // Render the body shortly after a pause; typing never blocks on it.
+      // Rows render straight from the source, so editing one line re-renders
+      // the rest; math is typeset after that.
       useEffect(() => {
-        if (view !== 'live' || !current) return undefined
-        const timer = setTimeout(() => {
-          setPreviewHtml(renderMarkdown(bdSplit(content).body))
-        }, 120)
-        return () => clearTimeout(timer)
-      }, [content, current, view])
-
-      // Typeset the formulas the preview just emitted; a failed load keeps the
-      // TeX source readable instead of leaving empty boxes.
-      useEffect(() => {
-        const box = previewRef.current
-        if (!box || !previewHtml) return undefined
+        if (view !== 'live') return undefined
+        const box = liveRef.current
+        if (!box) return undefined
         const nodes = Array.from(box.querySelectorAll('[data-tex]'))
         if (nodes.length === 0) return undefined
         let alive = true
@@ -955,7 +977,26 @@ window.__ModuleLoader__.load({
         return () => {
           alive = false
         }
-      }, [previewHtml])
+      }, [content, view, activeRow])
+
+      // A file switch never keeps a stale editing row.
+      useEffect(() => {
+        setActiveRow(null)
+      }, [current])
+
+      // After a split or merge, put the caret where the edit continues.
+      useEffect(() => {
+        if (activeRow === null || pendingCaret.current === null) return
+        const input = liveRef.current && liveRef.current.querySelector('.bd-row-edit')
+        if (!input) return
+        const at = pendingCaret.current
+        pendingCaret.current = null
+        try {
+          input.setSelectionRange(at, at)
+        } catch {
+          /* the element may not support selection yet */
+        }
+      }, [activeRow, content])
 
       const fill = useCallback(async () => {
         if (!current || lockRef.current) return
@@ -1254,6 +1295,42 @@ window.__ModuleLoader__.load({
       function setField(key, yaml) {
         setContent((previous) => bdWriteField(previous, key, yaml))
         setDirty(true)
+      }
+
+      /** Replace the whole body from its source lines, keeping the front matter. */
+      function commitBody(lines) {
+        const body = lines.join('\n')
+        setContent(front !== null ? bdJoin(front, body, split.bom) : body)
+        setDirty(true)
+      }
+
+      /** One row edited in the live view: patch that line, keep every other. */
+      function editLine(index, value) {
+        const lines = (front !== null ? split.body : content).split('\n')
+        lines[index] = value
+        commitBody(lines)
+      }
+
+      /** Enter splits the row at the caret and starts editing the new row. */
+      function splitLine(index, caret) {
+        const lines = (front !== null ? split.body : content).split('\n')
+        const line = lines[index] || ''
+        const at = Math.max(0, Math.min(Number(caret) || 0, line.length))
+        lines.splice(index, 1, line.slice(0, at), line.slice(at))
+        commitBody(lines)
+        pendingCaret.current = 0
+        setActiveRow(index + 1)
+      }
+
+      /** Backspace at the start of a row pulls it onto the previous one. */
+      function mergeRows(index) {
+        if (index <= 0) return
+        const lines = (front !== null ? split.body : content).split('\n')
+        const previous = lines[index - 1] || ''
+        lines.splice(index - 1, 2, previous + (lines[index] || ''))
+        commitBody(lines)
+        pendingCaret.current = previous.length
+        setActiveRow(index - 1)
       }
 
       function toggleList() {
@@ -1626,11 +1703,64 @@ window.__ModuleLoader__.load({
                 )
               : null,
             view === 'live'
-              ? h('div', {
-                  className: 'bd-preview bd-preview--only',
-                  ref: previewRef,
-                  dangerouslySetInnerHTML: { __html: previewHtml },
-                })
+              ? h(
+                  'div',
+                  { className: 'bd-preview', ref: liveRef, 'aria-label': t('title') },
+                  (() => {
+                    const lines = (front !== null ? split.body : content).split('\n')
+                    let fence = false
+                    const codeRows = lines.map((line) => {
+                      const isFence = /^```/.test(line)
+                      const inside = fence || isFence
+                      if (isFence) fence = !fence
+                      return inside
+                    })
+                    return lines.map((line, index) => {
+                      if (index === activeRow) {
+                        return h('input', {
+                          key: `row-${index}`,
+                          className: 'bd-row-edit',
+                          autoFocus: true,
+                          spellCheck: false,
+                          value: line,
+                          'aria-label': t('title'),
+                          onChange: (event) => editLine(index, event.target.value),
+                          onKeyDown: (event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault()
+                              splitLine(index, event.target.selectionStart)
+                            } else if (
+                              event.key === 'Backspace' &&
+                              event.target.selectionStart === 0 &&
+                              event.target.selectionEnd === 0
+                            ) {
+                              event.preventDefault()
+                              mergeRows(index)
+                            } else if (event.key === 'Escape') {
+                              event.preventDefault()
+                              event.stopPropagation()
+                              setActiveRow(null)
+                            }
+                          },
+                          onBlur: () => setActiveRow(null),
+                        })
+                      }
+                      if (codeRows[index]) {
+                        return h(
+                          'pre',
+                          { key: index, className: 'bd-row-code', onClick: () => setActiveRow(index) },
+                          line || ' ',
+                        )
+                      }
+                      return h('div', {
+                        key: index,
+                        className: 'bd-row',
+                        onClick: () => setActiveRow(index),
+                        dangerouslySetInnerHTML: { __html: renderMarkdown(line) || '<br>' },
+                      })
+                    })
+                  })(),
+                )
               : h('textarea', {
                   ref: editorRef,
                   className: 'bd-editor',

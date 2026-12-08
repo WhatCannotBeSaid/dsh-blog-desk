@@ -79,7 +79,7 @@ const fakeCtx = {
 // Hook values in call order: posts, root, current, content, dirty, busy,
 // status, newName, publishing, publishResult, tagText, view, nameText,
 // hovering, pinned, listOpen, modelRoutes, modelKeyValue, siteTitle, rootEdit,
-// previewHtml.
+// activeRow.
 const preset = [
   ['测试.md'],
   'C:\\Blog\\src\\content\\posts',
@@ -101,7 +101,7 @@ const preset = [
   '',
   '不系舟',
   null,
-  '',
+  null,
 ]
 let presetIndex = 0
 let created = 0
