@@ -6,6 +6,12 @@
 # overlay lives in tools/debug-base.yml because the reset deletes profile files.
 $ErrorActionPreference = 'Stop'
 
+# A booted instance treats its working directory as a workspace and rewrites
+# file bookkeeping there: starting it with this repository as cwd removed .git
+# control files (HEAD, config, index) while history objects survived. Boot from
+# a neutral directory so the instance never adopts the repository.
+Set-Location $env:USERPROFILE
+
 $plugin = Split-Path -Parent $PSScriptRoot
 $profileDir = Join-Path $env:USERPROFILE '.dsh\profiles\debug-web'
 $port = 4811
