@@ -45,7 +45,12 @@ window.__ModuleLoader__.load({
         fillStale: '内容刚改动过，请再点一次',
         fieldTitle: '标题',
         fieldPublished: '日期',
+        fieldUpdated: '更新日期',
         fieldCategory: '分类',
+        fieldLang: '语言',
+        fieldAbbrlink: '固定链接',
+        fieldPin: '置顶',
+        fieldToc: '目录',
         fieldDescription: '描述',
         fieldTags: '标签',
         fieldDraft: '草稿',
@@ -78,7 +83,12 @@ window.__ModuleLoader__.load({
         fillStale: 'Content changed, try again',
         fieldTitle: 'Title',
         fieldPublished: 'Date',
+        fieldUpdated: 'Updated',
         fieldCategory: 'Category',
+        fieldLang: 'Language',
+        fieldAbbrlink: 'Permalink',
+        fieldPin: 'Pinned',
+        fieldToc: 'Contents',
         fieldDescription: 'Description',
         fieldTags: 'Tags',
         fieldDraft: 'Draft',
@@ -220,7 +230,9 @@ window.__ModuleLoader__.load({
 .bd-form:not(.is-pinned) .bd-input { opacity: 0.65; }
 .bd-form--hint {
   position: static;
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 4px 16px 8px;
   border: 0;
   border-bottom: 1px solid var(--dsw-alias-border-l1);
@@ -229,6 +241,11 @@ window.__ModuleLoader__.load({
   box-shadow: none;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
+}
+.bd-form__foot {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
 }
 .bd-form__cell {
   display: flex;
@@ -885,15 +902,6 @@ window.__ModuleLoader__.load({
             'button',
             {
               className: 'bd-btn',
-              disabled: busy || !current,
-              onClick: fill,
-            },
-            t('fill'),
-          ),
-          h(
-            'button',
-            {
-              className: 'bd-btn',
               disabled: busy || publishing || !current,
               onClick: publish,
             },
@@ -1024,13 +1032,18 @@ window.__ModuleLoader__.load({
                         h(
                           'label',
                           { className: 'bd-form__cell' },
-                          h('span', { className: 'bd-form__label' }, t('fieldCategory')),
+                          h('span', { className: 'bd-form__label' }, t('fieldUpdated')),
                           h('input', {
                             className: 'bd-input',
+                            type: 'date',
                             readOnly: !pinned,
-                            value: bdScalar(front, 'category'),
-                            onChange: (event) =>
-                              setField('category', `category: ${bdString(event.target.value)}`),
+                            value: bdScalar(front, 'updated'),
+                            onChange: (event) => {
+                              const value = event.target.value
+                              if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                                setField('updated', `updated: ${value}`)
+                              }
+                            },
                           }),
                         ),
                         h(
@@ -1045,6 +1058,71 @@ window.__ModuleLoader__.load({
                             },
                           }),
                           h('span', { className: 'bd-form__label' }, t('fieldDraft')),
+                        ),
+                        h(
+                          'label',
+                          { className: 'bd-form__cell' },
+                          h('span', { className: 'bd-form__label' }, t('fieldCategory')),
+                          h('input', {
+                            className: 'bd-input',
+                            readOnly: !pinned,
+                            value: bdScalar(front, 'category'),
+                            onChange: (event) =>
+                              setField('category', `category: ${bdString(event.target.value)}`),
+                          }),
+                        ),
+                        h(
+                          'label',
+                          { className: 'bd-form__cell' },
+                          h('span', { className: 'bd-form__label' }, t('fieldLang')),
+                          h('input', {
+                            className: 'bd-input',
+                            readOnly: !pinned,
+                            value: bdScalar(front, 'lang'),
+                            onChange: (event) => setField('lang', `lang: ${bdString(event.target.value)}`),
+                          }),
+                        ),
+                        h(
+                          'label',
+                          { className: 'bd-form__cell' },
+                          h('span', { className: 'bd-form__label' }, t('fieldAbbrlink')),
+                          h('input', {
+                            className: 'bd-input',
+                            readOnly: !pinned,
+                            value: bdScalar(front, 'abbrlink'),
+                            onChange: (event) =>
+                              setField('abbrlink', `abbrlink: ${bdString(event.target.value)}`),
+                          }),
+                        ),
+                        h(
+                          'label',
+                          { className: 'bd-form__cell' },
+                          h('span', { className: 'bd-form__label' }, t('fieldPin')),
+                          h('input', {
+                            className: 'bd-input',
+                            type: 'number',
+                            min: 0,
+                            max: 99,
+                            readOnly: !pinned,
+                            value: bdScalar(front, 'pin'),
+                            onChange: (event) => {
+                              const value = event.target.value.trim()
+                              if (/^\d{1,2}$/.test(value)) setField('pin', `pin: ${Number(value)}`)
+                            },
+                          }),
+                        ),
+                        h(
+                          'label',
+                          { className: 'bd-form__cell bd-form__cell--draft' },
+                          h('input', {
+                            type: 'checkbox',
+                            checked: bdBool(front, 'toc'),
+                            onChange: (event) => {
+                              setPinned(true)
+                              setField('toc', event.target.checked ? 'toc: true' : 'toc: false')
+                            },
+                          }),
+                          h('span', { className: 'bd-form__label' }, t('fieldToc')),
                         ),
                         h(
                           'label',
@@ -1079,12 +1157,22 @@ window.__ModuleLoader__.load({
                             },
                           }),
                         ),
+                        h(
+                          'div',
+                          { className: 'bd-form__foot' },
+                          h('button', { className: 'bd-btn', disabled: busy, onClick: fill }, t('fill')),
+                        ),
                       )
                     : null,
                 )
               : null,
             current && view === 'form' && front === null
-              ? h('div', { className: 'bd-form bd-form--hint' }, t('fillFirst'))
+              ? h(
+                  'div',
+                  { className: 'bd-form bd-form--hint' },
+                  h('span', null, t('fillFirst')),
+                  h('button', { className: 'bd-btn', disabled: busy, onClick: fill }, t('fill')),
+                )
               : null,
             h('textarea', {
               ref: editorRef,
