@@ -1001,7 +1001,6 @@ window.__ModuleLoader__.load({
                   {
                     className: 'bd-meta',
                     ref: metaRef,
-                    onMouseEnter: () => setHovering(true),
                     onMouseLeave: () => setHovering(false),
                   },
                   h(
@@ -1013,6 +1012,7 @@ window.__ModuleLoader__.load({
                       title: current,
                       'aria-label': t('fileName'),
                       spellCheck: false,
+                      onMouseEnter: () => setHovering(true),
                       onChange: (event) => setNameText(event.target.value),
                       onKeyDown: (event) => {
                         if (event.key === 'Enter') {
