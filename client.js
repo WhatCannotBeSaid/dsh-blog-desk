@@ -42,7 +42,7 @@ window.__ModuleLoader__.load({
         fill: '补全 YAML',
         filled: '已补全',
         fillNothing: '没有需要补的字段',
-        aiFallback: 'AI 不可用，已按规则补全',
+        aiFallback: 'AI 补全失败',
         fillStale: '内容刚改动过，请再点一次',
         fieldTitle: '标题',
         fieldPublished: '日期',
@@ -81,7 +81,7 @@ window.__ModuleLoader__.load({
         fill: 'Fill YAML',
         filled: 'Filled',
         fillNothing: 'Nothing to fill',
-        aiFallback: 'AI unavailable, filled by rules',
+        aiFallback: 'AI fill failed',
         fillStale: 'Content changed, try again',
         fieldTitle: 'Title',
         fieldPublished: 'Date',
@@ -671,7 +671,7 @@ window.__ModuleLoader__.load({
           const filledText = data.added.length > 0 ? `${t('filled')} · ${data.added.join(', ')}` : t('fillNothing')
           const aiError = data.ai && data.ai.error ? data.ai.error : ''
           setStatus({
-            tone: aiError ? 'warn' : 'ok',
+            tone: aiError ? 'error' : 'ok',
             text: aiError ? `${filledText} · ${t('aiFallback')}: ${aiError}` : filledText,
           })
         } catch (error) {

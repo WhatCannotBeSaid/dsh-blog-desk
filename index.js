@@ -28,8 +28,6 @@ const STAGE_TIMEOUT_MS = 5 * 60 * 1000
 /** How much command output is kept; the tail is what carries the error. */
 const MAX_OUTPUT_BYTES = 256 * 1024
 
-/** How much of the first paragraph becomes `description`. */
-const DESCRIPTION_CHARS = 120
 /** How much of the post body the model reads. */
 const AI_EXCERPT_CHARS = 4000
 /** One suggestion call may take this long. */
@@ -89,6 +87,7 @@ export function apply(ctx, config) {
     },
   }
   const suggest = (input) => suggestWithModel(io, input)
+  const aiDeps = { suggest, route: io.route }
 
   const routes = [
     {
@@ -109,7 +108,7 @@ export function apply(ctx, config) {
     {
       kind: 'exact',
       path: '/blog-desk/frontmatter',
-      handler: (req, res) => run(res, () => handleFrontmatter(req, postsRoot, suggest)),
+      handler: (req, res) => run(res, () => handleFrontmatter(req, postsRoot, aiDeps)),
     },
     {
       kind: 'exact',
@@ -192,7 +191,7 @@ async function handlePublish(req, repoRoot) {
  * byte for byte; only absent keys are appended, so a hand-written file is never
  * restyled by the fill.
  */
-async function handleFrontmatter(req, postsRoot, suggest) {
+async function handleFrontmatter(req, postsRoot, aiDeps) {
   const method = String(req.method || 'GET').toUpperCase()
   if (method !== 'POST') throw httpError(405, '不支持的方法')
   assertSameOrigin(req)
@@ -220,21 +219,22 @@ async function handleFrontmatter(req, postsRoot, suggest) {
   const body = splitFrontmatter(content).body
 
   // Required fields first, so a model failure never leaves a post unpublishable.
-  const base = fillFrontmatter(content, stem, { prose: false })
+  const base = fillFrontmatter(content, stem)
   let next = base.content
   const added = [...base.added]
   let ai = null
 
-  if (suggest && needsContentFields(next)) {
+  if (aiDeps && needsContentFields(next)) {
+    const route = aiDeps.route() || {}
     try {
       const categories = await collectCategories(postsRoot)
-      const idea = await suggest({
+      const idea = await aiDeps.suggest({
         title: stem,
         category: frontValue(next, 'category'),
         body,
         categories,
       })
-      ai = { used: true, error: '' }
+      ai = { used: true, error: '', provider: route.provider || '', model: route.model || '' }
       if (idea.category && !hasField(next, 'category')) {
         next = setFrontmatterField(next, 'category', `category: ${yamlString(idea.category)}`)
         added.push('category')
@@ -252,14 +252,13 @@ async function handleFrontmatter(req, postsRoot, suggest) {
         added.push('tags')
       }
     } catch (error) {
-      ai = { used: false, error: error && error.message ? error.message : String(error) }
+      // A model failure writes nothing extra: guessed prose would look like a
+      // real summary, so the missing fields stay empty and the panel says why.
+      const message = error && error.message ? error.message : String(error)
+      ai = { used: false, error: message, provider: route.provider || '', model: route.model || '' }
+      console.error('[blog-desk] AI fill failed:', message)
     }
   }
-
-  // Anything the model could not write still gets the rule-based value.
-  const fallback = fillFrontmatter(next, stem, { prose: true })
-  next = fallback.content
-  added.push(...fallback.added)
 
   const uniq = [...new Set(added)]
   if (next !== content) await fs.writeFile(abs, next, 'utf8')
@@ -457,12 +456,11 @@ function setFrontmatterField(content, key, yaml) {
 }
 
 /**
- * The fill rules: `title` from the filename, `published` from today,
- * `description` from the first paragraph, `tags` from `#tag` in the body.
- * A field that is already there is never touched.
+ * The required fields: `title` from the filename and `published` from today.
+ * A field that is already there is never touched; the content fields come from
+ * the model in `handleFrontmatter`.
  */
-function fillFrontmatter(content, stem, options = {}) {
-  const prose = options.prose !== false
+function fillFrontmatter(content, stem) {
   const { front, body, bom } = splitFrontmatter(content)
   const present = new Set()
   for (const line of front ? front.split(/\r?\n/) : []) {
@@ -479,20 +477,6 @@ function fillFrontmatter(content, stem, options = {}) {
   if (!present.has('published')) {
     additions.push(`published: ${localDate(new Date())}`)
     added.push('published')
-  }
-  if (prose && !present.has('description')) {
-    const description = firstParagraph(body)
-    if (description) {
-      additions.push(`description: ${yamlString(description)}`)
-      added.push('description')
-    }
-  }
-  if (prose && !present.has('tags')) {
-    const tags = bodyTags(body)
-    if (tags.length > 0) {
-      additions.push(`tags:\n${tags.map((tag) => `  - ${yamlString(tag)}`).join('\n')}`)
-      added.push('tags')
-    }
   }
   if (added.length === 0) return { content, added }
 
@@ -525,64 +509,6 @@ function splitFrontmatter(content) {
   if (body.startsWith('\r\n')) body = body.slice(2)
   else if (body.startsWith('\n')) body = body.slice(1)
   return { front, body, bom }
-}
-
-/** Drop fenced code blocks so prose scanners do not read code as content. */
-function stripFenced(text) {
-  return text.replace(/^[ \t]*(?:```|~~~)[^\n]*\n[\s\S]*?^[ \t]*(?:```|~~~)[^\n]*$/gm, '')
-}
-
-/** First paragraph of the body, trimmed to the description budget. */
-function firstParagraph(body) {
-  const parts = []
-  let fenced = false
-  let collecting = false
-  for (const line of body.split(/\r?\n/)) {
-    const text = line.trim()
-    if (/^(```|~~~)/.test(text)) {
-      fenced = !fenced
-      continue
-    }
-    if (fenced) continue
-    if (!text) {
-      if (collecting) break
-      continue
-    }
-    if (!collecting) {
-      // A heading, quote, list, table, HTML or image line is not a paragraph.
-      if (/^(#|>|[-*+][ \t]|\d+[.)][ \t]|\||<|!\[|---)/.test(text)) continue
-      collecting = true
-    } else if (/^(#|>|[-*+][ \t]|\d+[.)][ \t]|\||<)/.test(text)) {
-      break
-    }
-    parts.push(text)
-  }
-  return plainText(parts.join(' ')).slice(0, DESCRIPTION_CHARS)
-}
-
-/** Inline Markdown out of a line of prose. */
-function plainText(text) {
-  return text
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/[*_~]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-/** `#tag` occurrences in prose, code blocks excluded, first spelling wins. */
-function bodyTags(body) {
-  const text = stripFenced(body).replace(/`[^`\n]*`/g, '')
-  const tags = []
-  const seen = new Set()
-  for (const match of text.matchAll(/(?:^|\s)#([\p{L}\p{N}_-]+)/gu)) {
-    if (seen.has(match[1])) continue
-    seen.add(match[1])
-    tags.push(match[1])
-  }
-  return tags
 }
 
 /** A JSON string is a valid YAML double-quoted scalar. */
