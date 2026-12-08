@@ -209,16 +209,20 @@ export function stateBlocksFor(state) {
 
 /** The rendered table; clicking it puts the caret back into the source. */
 class TableWidget extends WidgetType {
-  constructor(rows) {
+  constructor(rows, from) {
     super()
     this.rows = rows
+    this.from = from
   }
 
   eq(other) {
-    return JSON.stringify(other.rows) === JSON.stringify(this.rows)
+    return other.from === this.from && JSON.stringify(other.rows) === JSON.stringify(this.rows)
   }
 
   toDOM() {
+    const wrap = document.createElement('div')
+    wrap.className = 'cm-block'
+    wrap.dataset.blockFrom = String(this.from)
     const table = document.createElement('table')
     table.className = 'cm-table'
     const [header, ...body] = this.rows
@@ -244,7 +248,8 @@ class TableWidget extends WidgetType {
       tbody.appendChild(tr)
     }
     table.appendChild(tbody)
-    return table
+    wrap.appendChild(table)
+    return wrap
   }
 
   ignoreEvent() {
@@ -254,19 +259,21 @@ class TableWidget extends WidgetType {
 
 /** A fenced block draws as one preformatted box; clicking reveals its source. */
 class CodeWidget extends WidgetType {
-  constructor(text, lang) {
+  constructor(text, lang, from) {
     super()
     this.text = text
     this.lang = lang
+    this.from = from
   }
 
   eq(other) {
-    return other.text === this.text && other.lang === this.lang
+    return other.text === this.text && other.lang === this.lang && other.from === this.from
   }
 
   toDOM() {
     const pre = document.createElement('pre')
     pre.className = 'cm-codeblock'
+    pre.dataset.blockFrom = String(this.from)
     const code = document.createElement('code')
     if (this.lang) code.className = `language-${this.lang}`
     code.textContent = this.text
@@ -282,7 +289,9 @@ class CodeWidget extends WidgetType {
 function buildBlockDecorations(state) {
   const ranges = stateBlocksFor(state).map((block) => {
     const widget =
-      block.kind === 'table' ? new TableWidget(block.rows) : new CodeWidget(block.text, block.lang)
+      block.kind === 'table'
+        ? new TableWidget(block.rows, block.from)
+        : new CodeWidget(block.text, block.lang, block.from)
     return Decoration.replace({ block: true, widget }).range(block.from, block.to)
   })
   return ranges.length > 0 ? Decoration.set(ranges, true) : Decoration.none
@@ -487,6 +496,27 @@ function continueMarkup(target) {
   return true
 }
 
+/**
+ * A replaced block is atomic: CodeMirror moves the caret to its nearest edge,
+ * which reads as "clicked this line, caret landed on the next". The widget
+ * carries its source offset, so a click moves the selection into the block and
+ * the state field then reveals the raw source.
+ */
+const blockClickHandler = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    const target = event.target
+    const element =
+      target && typeof target.closest === 'function' ? target.closest('[data-block-from]') : null
+    if (!element) return false
+    const from = Number(element.dataset.blockFrom)
+    if (!Number.isFinite(from)) return false
+    event.preventDefault()
+    view.dispatch({ selection: { anchor: from } })
+    view.focus()
+    return true
+  },
+})
+
 /** The live-preview extension; `renderMath` renders one formula into a node. */
 function livePreview(renderMath) {
   return ViewPlugin.fromClass(
@@ -524,6 +554,7 @@ export function createMarkdownEditor(parent, options) {
     markdown({ base: markdownLanguage }),
     EditorView.lineWrapping,
     blockField(),
+    blockClickHandler,
     livePreview(options.renderMath),
     EditorView.updateListener.of((update) => {
       if (!update.docChanged || quiet) return

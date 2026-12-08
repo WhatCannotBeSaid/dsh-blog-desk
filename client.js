@@ -25005,14 +25005,18 @@
     );
   }
   var TableWidget = class extends WidgetType {
-    constructor(rows) {
+    constructor(rows, from) {
       super();
       this.rows = rows;
+      this.from = from;
     }
     eq(other) {
-      return JSON.stringify(other.rows) === JSON.stringify(this.rows);
+      return other.from === this.from && JSON.stringify(other.rows) === JSON.stringify(this.rows);
     }
     toDOM() {
+      const wrap = document.createElement("div");
+      wrap.className = "cm-block";
+      wrap.dataset.blockFrom = String(this.from);
       const table = document.createElement("table");
       table.className = "cm-table";
       const [header, ...body] = this.rows;
@@ -25038,24 +25042,27 @@
         tbody.appendChild(tr);
       }
       table.appendChild(tbody);
-      return table;
+      wrap.appendChild(table);
+      return wrap;
     }
     ignoreEvent() {
       return false;
     }
   };
   var CodeWidget = class extends WidgetType {
-    constructor(text, lang) {
+    constructor(text, lang, from) {
       super();
       this.text = text;
       this.lang = lang;
+      this.from = from;
     }
     eq(other) {
-      return other.text === this.text && other.lang === this.lang;
+      return other.text === this.text && other.lang === this.lang && other.from === this.from;
     }
     toDOM() {
       const pre = document.createElement("pre");
       pre.className = "cm-codeblock";
+      pre.dataset.blockFrom = String(this.from);
       const code2 = document.createElement("code");
       if (this.lang) code2.className = `language-${this.lang}`;
       code2.textContent = this.text;
@@ -25068,7 +25075,7 @@
   };
   function buildBlockDecorations(state) {
     const ranges = stateBlocksFor(state).map((block) => {
-      const widget = block.kind === "table" ? new TableWidget(block.rows) : new CodeWidget(block.text, block.lang);
+      const widget = block.kind === "table" ? new TableWidget(block.rows, block.from) : new CodeWidget(block.text, block.lang, block.from);
       return Decoration.replace({ block: true, widget }).range(block.from, block.to);
     });
     return ranges.length > 0 ? Decoration.set(ranges, true) : Decoration.none;
@@ -25222,6 +25229,19 @@ ${indent}${next} ` };
     }
     return true;
   }
+  var blockClickHandler = EditorView.domEventHandlers({
+    mousedown(event, view) {
+      const target = event.target;
+      const element = target && typeof target.closest === "function" ? target.closest("[data-block-from]") : null;
+      if (!element) return false;
+      const from = Number(element.dataset.blockFrom);
+      if (!Number.isFinite(from)) return false;
+      event.preventDefault();
+      view.dispatch({ selection: { anchor: from } });
+      view.focus();
+      return true;
+    }
+  });
   function livePreview(renderMath) {
     return ViewPlugin.fromClass(
       class {
@@ -25249,6 +25269,7 @@ ${indent}${next} ` };
       markdown({ base: markdownLanguage }),
       EditorView.lineWrapping,
       blockField(),
+      blockClickHandler,
       livePreview(options.renderMath),
       EditorView.updateListener.of((update) => {
         if (!update.docChanged || quiet) return;
@@ -25711,7 +25732,7 @@ ${indent}${next} ` };
   color: var(--dsw-alias-label-secondary);
 }
 .bd-live .cm-codeblock {
-  margin: 4px 0;
+  margin: 0;
   padding: 8px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 6px;
@@ -25721,9 +25742,10 @@ ${indent}${next} ` };
   line-height: 1.6;
   overflow: auto;
 }
+.bd-live .cm-block { padding: 4px 0; }
 .bd-live .cm-bullet { color: var(--dsw-alias-label-secondary); }
 .bd-live .cm-table {
-  margin: 4px 0;
+  margin: 0;
   border-collapse: collapse;
   font-size: 13px;
 }
@@ -25746,7 +25768,7 @@ ${indent}${next} ` };
 }
 .bd-live .cm-table a { color: var(--dsw-alias-brand-primary); text-decoration: none; }
 .bd-live .cm-math { font-family: var(--dsw-font-mono); }
-.bd-live .cm-math-block { display: inline-block; width: 100%; margin: 2px 0; text-align: center; }
+.bd-live .cm-math-block { display: inline-block; width: 100%; padding: 2px 0; text-align: center; }
 .bd-live .cm-selectionBackground { background: var(--dsw-alias-bg-layer-2) !important; }
 .bd-out {
   flex: 0 0 auto;
