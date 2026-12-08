@@ -70,7 +70,6 @@ window.__ModuleLoader__.load({
         filterPlaceholder: '搜索文章',
         noMatch: '没有匹配的文章',
         draftBadge: '草稿',
-        confirmDeleteMany: '把这些文章移入回收站？',
         pendingTitle: '即将发布',
         pendingEmpty: '文章目录没有待提交的改动',
         confirmPublish: '确认发布',
@@ -123,7 +122,6 @@ window.__ModuleLoader__.load({
         filterPlaceholder: 'Search posts',
         noMatch: 'No matching posts',
         draftBadge: 'Draft',
-        confirmDeleteMany: 'Move these posts to the recycle bin?',
         pendingTitle: 'About to publish',
         pendingEmpty: 'Nothing pending under posts',
         confirmPublish: 'Publish',
@@ -266,10 +264,6 @@ window.__ModuleLoader__.load({
   margin-bottom: 6px;
 }
 .bd-input--filter { width: 100%; height: 26px; font-size: 12px; }
-.bd-item { display: flex; align-items: center; gap: 4px; padding-left: 2px; }
-.bd-item .bd-file { flex: 1 1 auto; display: flex; align-items: center; gap: 6px; text-align: left; }
-.bd-item.is-active .bd-file { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
-.bd-item__check { flex: 0 0 auto; margin: 0; }
 .bd-draft {
   padding: 0 5px;
   border: 1px solid var(--dsw-alias-border-l1);
@@ -278,7 +272,6 @@ window.__ModuleLoader__.load({
   font-size: 10px;
 }
 .bd-head__count { flex: 0 0 auto; color: var(--dsw-alias-label-secondary); font-size: 12px; }
-.bd-btn--danger { color: var(--dsw-alias-state-error-primary); }
 .bd-btn--primary { color: var(--dsw-alias-brand-primary); font-weight: 600; }
 .bd-out__actions { display: flex; justify-content: flex-end; gap: 8px; padding: 6px 12px 8px; }
 .bd-out__history {
@@ -785,9 +778,8 @@ window.__ModuleLoader__.load({
       // Values already used across the blog, offered as suggestions.
       const [tagsUsed, setTagsUsed] = useState([])
       const [categoriesUsed, setCategoriesUsed] = useState([])
-      // List controls: a name filter and the paths ticked for deletion.
+      // List controls: a name filter for the sidebar.
       const [query, setQuery] = useState('')
-      const [selected, setSelected] = useState([])
       // Non-null while the publish confirmation is open.
       const [pending, setPending] = useState(null)
       const editorRef = useRef(null)
@@ -1098,33 +1090,6 @@ window.__ModuleLoader__.load({
       }, [current, dirty, publishing, save, t])
 
       /** Delete every ticked row after one confirmation. */
-      const removeSelected = useCallback(async () => {
-        if (selected.length === 0 || busy) return
-        if (!window.confirm(`${t('confirmDeleteMany')}（${selected.length}）`)) return
-        try {
-          setBusy(true)
-          for (const rel of selected) {
-            await api(`${API}/delete`, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ path: rel }),
-            })
-          }
-          if (selected.includes(current)) {
-            setCurrent('')
-            setContent('')
-            setDirty(false)
-          }
-          setSelected([])
-          setStatus({ tone: 'ok', text: t('deleted') })
-          await refresh()
-        } catch (error) {
-          setStatus({ tone: 'error', text: error.message })
-        } finally {
-          setBusy(false)
-        }
-      }, [busy, current, refresh, selected, t])
-
       /** Deleting is recoverable: the Host sends the file to the recycle bin. */
       const remove = useCallback(async () => {
         if (!current || busy) return
@@ -1310,12 +1275,6 @@ window.__ModuleLoader__.load({
       const visiblePosts = needle
         ? posts.filter((post) => post.name.toLowerCase().includes(needle))
         : posts
-
-      function toggleSelected(path) {
-        setSelected((list) =>
-          list.includes(path) ? list.filter((item) => item !== path) : [...list, path],
-        )
-      }
       const children = [
         h(
           'header',
@@ -1427,41 +1386,21 @@ window.__ModuleLoader__.load({
                     'aria-label': t('filterPlaceholder'),
                     onChange: (event) => setQuery(event.target.value),
                   }),
-                  selected.length > 0
-                    ? h(
-                        'button',
-                        { className: 'bd-btn bd-btn--danger', onClick: removeSelected },
-                        t('delete'),
-                      )
-                    : null,
                 ),
                 visiblePosts.length === 0
                   ? h('p', { className: 'bd-empty' }, posts.length === 0 ? t('empty') : t('noMatch'))
                   : visiblePosts.map((post) =>
                       h(
-                        'div',
+                        'button',
                         {
                           key: post.path,
-                          className: `bd-item${post.path === current ? ' is-active' : ''}`,
+                          type: 'button',
+                          title: post.path,
+                          className: `bd-file${post.path === current ? ' is-active' : ''}`,
+                          onClick: () => openFile(post.path),
                         },
-                        h('input', {
-                          type: 'checkbox',
-                          className: 'bd-item__check',
-                          checked: selected.includes(post.path),
-                          'aria-label': post.path,
-                          onChange: () => toggleSelected(post.path),
-                        }),
-                        h(
-                          'button',
-                          {
-                            type: 'button',
-                            className: 'bd-file',
-                            title: post.path,
-                            onClick: () => openFile(post.path),
-                          },
-                          post.name,
-                          post.draft ? h('span', { className: 'bd-draft' }, t('draftBadge')) : null,
-                        ),
+                        post.name,
+                        post.draft ? h('span', { className: 'bd-draft' }, t('draftBadge')) : null,
                       ),
                     ),
               )

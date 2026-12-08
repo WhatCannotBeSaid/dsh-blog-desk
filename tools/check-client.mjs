@@ -95,7 +95,7 @@ const fakeCtx = {
 // Hook values in call order: posts, root, current, content, dirty, busy,
 // status, newName, publishing, publishResult, tagText, view, nameText,
 // hovering, pinned, listOpen, modelRoutes, modelKeyValue, siteTitle, rootEdit,
-// tagsUsed, categoriesUsed, query, selected, pending.
+// tagsUsed, categoriesUsed, query, pending.
 const preset = [
   [{ path: '测试.md', name: '测试', draft: false, modified: 1 }],
   'C:\\Blog\\src\\content\\posts',
@@ -120,7 +120,6 @@ const preset = [
   [],
   [],
   '',
-  [],
   null,
 ]
 let presetIndex = 0

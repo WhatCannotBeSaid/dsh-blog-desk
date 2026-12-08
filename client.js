@@ -25330,7 +25330,6 @@ ${indent}${next} ` };
           filterPlaceholder: "\u641C\u7D22\u6587\u7AE0",
           noMatch: "\u6CA1\u6709\u5339\u914D\u7684\u6587\u7AE0",
           draftBadge: "\u8349\u7A3F",
-          confirmDeleteMany: "\u628A\u8FD9\u4E9B\u6587\u7AE0\u79FB\u5165\u56DE\u6536\u7AD9\uFF1F",
           pendingTitle: "\u5373\u5C06\u53D1\u5E03",
           pendingEmpty: "\u6587\u7AE0\u76EE\u5F55\u6CA1\u6709\u5F85\u63D0\u4EA4\u7684\u6539\u52A8",
           confirmPublish: "\u786E\u8BA4\u53D1\u5E03",
@@ -25383,7 +25382,6 @@ ${indent}${next} ` };
           filterPlaceholder: "Search posts",
           noMatch: "No matching posts",
           draftBadge: "Draft",
-          confirmDeleteMany: "Move these posts to the recycle bin?",
           pendingTitle: "About to publish",
           pendingEmpty: "Nothing pending under posts",
           confirmPublish: "Publish",
@@ -25525,10 +25523,6 @@ ${indent}${next} ` };
   margin-bottom: 6px;
 }
 .bd-input--filter { width: 100%; height: 26px; font-size: 12px; }
-.bd-item { display: flex; align-items: center; gap: 4px; padding-left: 2px; }
-.bd-item .bd-file { flex: 1 1 auto; display: flex; align-items: center; gap: 6px; text-align: left; }
-.bd-item.is-active .bd-file { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
-.bd-item__check { flex: 0 0 auto; margin: 0; }
 .bd-draft {
   padding: 0 5px;
   border: 1px solid var(--dsw-alias-border-l1);
@@ -25537,7 +25531,6 @@ ${indent}${next} ` };
   font-size: 10px;
 }
 .bd-head__count { flex: 0 0 auto; color: var(--dsw-alias-label-secondary); font-size: 12px; }
-.bd-btn--danger { color: var(--dsw-alias-state-error-primary); }
 .bd-btn--primary { color: var(--dsw-alias-brand-primary); font-weight: 600; }
 .bd-out__actions { display: flex; justify-content: flex-end; gap: 8px; padding: 6px 12px 8px; }
 .bd-out__history {
@@ -26004,7 +25997,6 @@ ${body}`;
         const [tagsUsed, setTagsUsed] = useState([]);
         const [categoriesUsed, setCategoriesUsed] = useState([]);
         const [query, setQuery] = useState("");
-        const [selected, setSelected] = useState([]);
         const [pending, setPending] = useState(null);
         const editorRef = useRef(null);
         const cmHostRef = useRef(null);
@@ -26269,32 +26261,6 @@ ${body}`;
             setBusy(false);
           }
         }, [current, dirty, publishing, save, t2]);
-        const removeSelected = useCallback(async () => {
-          if (selected.length === 0 || busy) return;
-          if (!window.confirm(`${t2("confirmDeleteMany")}\uFF08${selected.length}\uFF09`)) return;
-          try {
-            setBusy(true);
-            for (const rel of selected) {
-              await api(`${API}/delete`, {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ path: rel })
-              });
-            }
-            if (selected.includes(current)) {
-              setCurrent("");
-              setContent("");
-              setDirty(false);
-            }
-            setSelected([]);
-            setStatus({ tone: "ok", text: t2("deleted") });
-            await refresh();
-          } catch (error) {
-            setStatus({ tone: "error", text: error.message });
-          } finally {
-            setBusy(false);
-          }
-        }, [busy, current, refresh, selected, t2]);
         const remove2 = useCallback(async () => {
           if (!current || busy) return;
           if (!window.confirm(`${t2("confirmDelete")}
@@ -26451,11 +26417,6 @@ ${next.map((item) => `  - ${bdString(item)}`).join("\n")}`);
         const statusText = status.text || (dirty ? t2("unsaved") : "");
         const needle = query.trim().toLowerCase();
         const visiblePosts = needle ? posts.filter((post) => post.name.toLowerCase().includes(needle)) : posts;
-        function toggleSelected(path) {
-          setSelected(
-            (list) => list.includes(path) ? list.filter((item) => item !== path) : [...list, path]
-          );
-        }
         const children = [
           h(
             "header",
@@ -26558,38 +26519,20 @@ ${next.map((item) => `  - ${bdString(item)}`).join("\n")}`);
                   placeholder: t2("filterPlaceholder"),
                   "aria-label": t2("filterPlaceholder"),
                   onChange: (event) => setQuery(event.target.value)
-                }),
-                selected.length > 0 ? h(
-                  "button",
-                  { className: "bd-btn bd-btn--danger", onClick: removeSelected },
-                  t2("delete")
-                ) : null
+                })
               ),
               visiblePosts.length === 0 ? h("p", { className: "bd-empty" }, posts.length === 0 ? t2("empty") : t2("noMatch")) : visiblePosts.map(
                 (post) => h(
-                  "div",
+                  "button",
                   {
                     key: post.path,
-                    className: `bd-item${post.path === current ? " is-active" : ""}`
+                    type: "button",
+                    title: post.path,
+                    className: `bd-file${post.path === current ? " is-active" : ""}`,
+                    onClick: () => openFile(post.path)
                   },
-                  h("input", {
-                    type: "checkbox",
-                    className: "bd-item__check",
-                    checked: selected.includes(post.path),
-                    "aria-label": post.path,
-                    onChange: () => toggleSelected(post.path)
-                  }),
-                  h(
-                    "button",
-                    {
-                      type: "button",
-                      className: "bd-file",
-                      title: post.path,
-                      onClick: () => openFile(post.path)
-                    },
-                    post.name,
-                    post.draft ? h("span", { className: "bd-draft" }, t2("draftBadge")) : null
-                  )
+                  post.name,
+                  post.draft ? h("span", { className: "bd-draft" }, t2("draftBadge")) : null
                 )
               )
             ) : null,
