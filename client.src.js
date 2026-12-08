@@ -429,8 +429,7 @@ window.__ModuleLoader__.load({
   padding: 0 24px;
   caret-color: var(--dsw-alias-brand-primary);
 }
-.bd-live .cm-line { padding: 0 4px; border-radius: 3px; }
-.bd-live .cm-line:hover { background: var(--dsw-alias-bg-layer-1); }
+.bd-live .cm-line { padding: 0 4px; }
 .bd-live .cm-h1 { font-size: 1.45em; font-weight: 600; line-height: 1.35; }
 .bd-live .cm-h2 { font-size: 1.25em; font-weight: 600; line-height: 1.35; }
 .bd-live .cm-h3 { font-size: 1.1em; font-weight: 600; line-height: 1.35; }
