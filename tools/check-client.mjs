@@ -78,7 +78,7 @@ const fakeCtx = {
 
 // Hook values in call order: posts, root, current, content, dirty, busy,
 // status, newName, publishing, publishResult, tagText, view, nameText,
-// hovering, pinned, listOpen.
+// hovering, pinned, listOpen, modelRoutes, modelKeyValue.
 const preset = [
   ['测试.md'],
   'C:\\Blog\\src\\content\\posts',
@@ -96,6 +96,8 @@ const preset = [
   false,
   false,
   true,
+  null,
+  '',
 ]
 let presetIndex = 0
 let created = 0
@@ -135,6 +137,15 @@ registered.main()
 // The pinned metadata panel is the other branch of the same header.
 preset[11] = 'form'
 preset[14] = true
+presetIndex = 0
+registered.main()
+
+// The model picker renders only with a route list.
+preset[16] = {
+  default: { provider: 'p', model: 'm' },
+  routes: [{ provider: 'p', name: 'P', models: [{ id: 'm', name: 'M' }] }],
+}
+preset[17] = 'p\u0001m'
 presetIndex = 0
 registered.main()
 console.log('page render OK')

@@ -25,6 +25,8 @@ window.__ModuleLoader__.load({
     const LAST_KEY = 'blog-desk:last-file'
     /** Whether the post list is folded away. */
     const LIST_KEY = 'blog-desk:list'
+    /** The model picked for the fill button. */
+    const MODEL_KEY = 'blog-desk:model'
 
     const DICT = {
       zh: {
@@ -55,6 +57,8 @@ window.__ModuleLoader__.load({
         fieldDescription: '描述',
         fieldTags: '标签',
         fieldDraft: '草稿',
+        model: '模型',
+        modelDefault: '默认模型',
         fillFirst: '先点「补全 YAML」补出 front matter，再用表单编辑',
         formView: '表单',
         sourceView: '源码',
@@ -94,6 +98,8 @@ window.__ModuleLoader__.load({
         fieldDescription: 'Description',
         fieldTags: 'Tags',
         fieldDraft: 'Draft',
+        model: 'Model',
+        modelDefault: 'Default model',
         fillFirst: 'Fill YAML first to get front matter, then use the form',
         formView: 'Form',
         sourceView: 'Source',
@@ -248,7 +254,20 @@ window.__ModuleLoader__.load({
 .bd-form__foot {
   grid-column: 1 / -1;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 8px;
+}
+.bd-select {
+  height: 26px;
+  max-width: 240px;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
 }
 .bd-form__cell {
   display: flex;
@@ -426,6 +445,16 @@ window.__ModuleLoader__.load({
       return displayName(rel).split('/').pop()
     }
 
+    /** One select value carries both halves of a model route. */
+    function modelKey(provider, model) {
+      return `${provider}\u0001${model}`
+    }
+
+    function parseModelKey(key) {
+      const parts = String(key || '').split('\u0001')
+      return parts.length === 2 && parts[0] && parts[1] ? { provider: parts[0], model: parts[1] } : null
+    }
+
     // #region front matter helpers (exercised by tools/check-client.mjs)
     /**
      * The form edits the same `content` string the source box shows, so the two
@@ -567,6 +596,9 @@ window.__ModuleLoader__.load({
       const [pinned, setPinned] = useState(false)
       // The post list can be folded away while writing.
       const [listOpen, setListOpen] = useState(true)
+      // Models offered for the fill button; the key is `provider\u0001model`.
+      const [modelRoutes, setModelRoutes] = useState(null)
+      const [modelKeyValue, setModelKeyValue] = useState('')
       const editorRef = useRef(null)
       const logRef = useRef(null)
       const metaRef = useRef(null)
@@ -657,7 +689,7 @@ window.__ModuleLoader__.load({
           const data = await api(`${API}/frontmatter`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ path: current }),
+            body: JSON.stringify({ path: current, ...(parseModelKey(modelKeyValue) || {}) }),
           })
           // Same guard after the round trip: keystrokes that arrived meanwhile
           // are not in the file the Host rewrote.
@@ -824,6 +856,33 @@ window.__ModuleLoader__.load({
           if (window.localStorage.getItem(LIST_KEY) === '0') setListOpen(false)
         } catch {
           /* storage unavailable: keep the list open */
+        }
+      }, [])
+
+      useEffect(() => {
+        let alive = true
+        ;(async () => {
+          try {
+            const data = await api(`${API}/models`)
+            if (!alive) return
+            setModelRoutes(data)
+            const offered = (pair) =>
+              pair && data.routes.some((route) =>
+                route.provider === pair.provider && route.models.some((model) => model.id === pair.model))
+            let stored = null
+            try {
+              stored = JSON.parse(window.localStorage.getItem(MODEL_KEY) || 'null')
+            } catch {
+              stored = null
+            }
+            const chosen = offered(stored) ? stored : offered(data.default) ? data.default : null
+            if (chosen) setModelKeyValue(modelKey(chosen.provider, chosen.model))
+          } catch {
+            if (alive) setModelRoutes({ default: null, routes: [] })
+          }
+        })()
+        return () => {
+          alive = false
         }
       }, [])
 
@@ -1165,6 +1224,47 @@ window.__ModuleLoader__.load({
                         h(
                           'div',
                           { className: 'bd-form__foot' },
+                          modelRoutes && modelRoutes.routes.length > 0
+                            ? h(
+                                'select',
+                                {
+                                  className: 'bd-select',
+                                  value: modelKeyValue,
+                                  'aria-label': t('model'),
+                                  onChange: (event) => {
+                                    const value = event.target.value
+                                    setModelKeyValue(value)
+                                    try {
+                                      window.localStorage.setItem(
+                                        MODEL_KEY,
+                                        JSON.stringify(parseModelKey(value)),
+                                      )
+                                    } catch {
+                                      /* storage unavailable */
+                                    }
+                                  },
+                                },
+                                modelKeyValue === ''
+                                  ? h('option', { value: '' }, t('modelDefault'))
+                                  : null,
+                                modelRoutes.routes.map((route) =>
+                                  h(
+                                    'optgroup',
+                                    { key: route.provider, label: route.name },
+                                    route.models.map((model) =>
+                                      h(
+                                        'option',
+                                        {
+                                          key: modelKey(route.provider, model.id),
+                                          value: modelKey(route.provider, model.id),
+                                        },
+                                        model.name,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : null,
                           h('button', { className: 'bd-btn', disabled: busy, onClick: fill }, t('fill')),
                         ),
                       )

@@ -95,10 +95,11 @@ export function apply(ctx, config) {
       return selection && selection.provider && selection.model ? selection : null
     },
   }
-  const suggest = (input) => suggestWithModel(io, input)
+  const suggest = (input, picked) => suggestWithModel(io, input, picked)
   const aiDeps = {
     suggest,
     route: io.route,
+    llm: io.llm,
     providers: () => {
       const llm = ctx.get('llm')
       if (!llm || typeof llm.listProviders !== 'function') return []
@@ -138,6 +139,11 @@ export function apply(ctx, config) {
       kind: 'exact',
       path: '/blog-desk/rename',
       handler: (req, res) => run(res, () => handleRename(req, postsRoot)),
+    },
+    {
+      kind: 'exact',
+      path: '/blog-desk/models',
+      handler: (req, res) => run(res, () => modelChoices(ctx.get('llm'), io.route())),
     },
   ]
   const disposers = routes.map((route) => webServer.register(route))
@@ -230,6 +236,17 @@ async function handleFrontmatter(req, postsRoot, aiDeps) {
   }
   if (!payload || typeof payload.path !== 'string') throw httpError(400, '缺少文件路径')
 
+  // A model picked in the panel; refuse ids the service cannot serve so the
+  // page shows a real reason instead of a provider error mid-stream.
+  let picked = null
+  if (typeof payload.provider === 'string' && typeof payload.model === 'string') {
+    const checker = aiDeps && typeof aiDeps.llm === 'function' ? aiDeps.llm() : null
+    if (!(await modelExists(checker, payload.provider, payload.model))) {
+      throw httpError(400, `模型不可用：${payload.provider} / ${payload.model}`)
+    }
+    picked = { provider: payload.provider, model: payload.model }
+  }
+
   const abs = resolvePost(postsRoot, payload.path)
   let content
   try {
@@ -249,7 +266,7 @@ async function handleFrontmatter(req, postsRoot, aiDeps) {
   let ai = null
 
   if (aiDeps && needsContentFields(next)) {
-    const route = aiDeps.route() || {}
+    const route = picked || aiDeps.route() || {}
     try {
       const categories = await collectCategories(postsRoot)
       const idea = await aiDeps.suggest({
@@ -257,7 +274,7 @@ async function handleFrontmatter(req, postsRoot, aiDeps) {
         category: frontValue(next, 'category'),
         body,
         categories,
-      })
+      }, picked)
       ai = { used: true, error: '', provider: route.provider || '', model: route.model || '' }
       if (idea.category && !hasField(next, 'category')) {
         next = setFrontmatterField(next, 'category', `category: ${yamlString(idea.category)}`)
@@ -293,10 +310,10 @@ async function handleFrontmatter(req, postsRoot, aiDeps) {
 }
 
 /** Ask the configured model for a description and tags, and validate the reply. */
-async function suggestWithModel(io, input) {
+async function suggestWithModel(io, input, picked) {
   const llm = io.llm()
   if (!llm || typeof llm.stream !== 'function') throw new Error('模型服务不可用')
-  const route = io.route()
+  const route = picked || io.route()
   if (!route) throw new Error('没有可用的默认模型')
 
   const controller = new AbortController()
@@ -353,6 +370,47 @@ async function suggestWithModel(io, input) {
   const idea = parseSuggestion(text)
   if (!idea) throw new Error(`模型没有返回可用的 JSON：${text.trim().slice(0, 80) || '（无内容）'}`)
   return idea
+}
+
+/** The model picker's options: every serviceable route and its models. */
+async function modelChoices(llm, defaultRoute) {
+  const empty = { default: defaultRoute || null, routes: [] }
+  if (!llm || typeof llm.listProviders !== 'function' || typeof llm.listModels !== 'function') return empty
+  let providers = []
+  try {
+    providers = llm.listProviders() || []
+  } catch {
+    return empty
+  }
+  const routes = []
+  for (const info of providers) {
+    const id = typeof info === 'string' ? info : info && (info.id || info.provider)
+    if (!id) continue
+    let models = []
+    try {
+      models = (await llm.listModels(id)) || []
+    } catch {
+      continue
+    }
+    if (models.length === 0) continue
+    routes.push({
+      provider: id,
+      name: (info && info.name) || id,
+      models: models.map((model) => ({ id: model.id, name: model.name || model.id })),
+    })
+  }
+  return { default: defaultRoute || null, routes }
+}
+
+/** A picked route must be one the service lists, or the page learns why. */
+async function modelExists(llm, provider, model) {
+  if (!llm || typeof llm.listModels !== 'function') return false
+  try {
+    const models = await llm.listModels(provider)
+    return (models || []).some((item) => item.id === model)
+  } catch {
+    return false
+  }
 }
 
 /** Tolerate code fences and prose around a JSON object; reject anything else. */

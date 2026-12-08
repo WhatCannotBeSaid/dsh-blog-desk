@@ -38,8 +38,10 @@ Writing, filling and publishing files. **Fill** asks the configured model for th
 missing content fields — `category`, `description`, `tags` — and never touches a
 field that already has a value; `title` (from the filename) and `published`
 (today) are written by rule first; if the model is unavailable the content fields
-stay empty and the panel shows why — no guessed summary is written in its place. The model route defaults to the app's current default model; set
-`config.llm = { provider, model }` on the loader row to pin another one. The
+stay empty and the panel shows why — no guessed summary is written in its place.
+The model route defaults to the app's current default model and can be picked in
+the panel; the choice is remembered per browser and validated by the Host. Set
+`config.llm = { provider, model }` on the loader row to pin the fallback. The
 publish button runs the repository's own `check-posts` first and only then
 `publish-post`; a failure returns the full command output to the page. The front matter is a form that peeks
 on hover and pins when clicked; the source box shows the post body only, and a
@@ -99,8 +101,9 @@ bundle patch 默认 `repoRoot: 'C:\Blog'`。要换仓库，改 `blog-desk` 这�
 
 写、补、发。**补全**会让当前模型补上缺失的内容字段（`category`、`description`、`tags`），
 已有值一律不动；`title`（取文件名）与 `published`（取当天）先按规则写好，
-模型不可用时这些字段保持为空并报出原因，不拿猜测值冒充补全。模型默认用应用当前的默认模型，可在 loader 行用
-`config.llm = { provider, model }` 指定别的路由。发布按钮先跑仓库自己的 `check-posts`，
+模型不可用时这些字段保持为空并报出原因，不拿猜测值冒充补全。
+模型默认用应用当前的默认模型，面板里可以另选，选择记在浏览器；服务端会先校验再调用。
+`config.llm = { provider, model }` 仍可作为兜底路由。发布按钮先跑仓库自己的 `check-posts`，
 通过后才跑 `publish-post`；失败时把命令的完整输出贴回面板。
 front matter 收在悬停面板里，点一下固定；正文框只显示正文，右上角「表单 / 源码」可切到整份原文。
 文件名是唯一来源：改名会重写 `title`，保存时两者保持一致。面板覆盖主题的全部 front matter 字段。
