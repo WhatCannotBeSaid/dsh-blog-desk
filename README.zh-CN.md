@@ -1,0 +1,65 @@
+[English](README.md) | [中文](README.zh-CN.md)
+
+# dsh-blog-desk（中文）
+
+给 Astro 博客用的写作面板，装在 DeepSeek Harness 里。左栏导航区多一个图标，
+主区域多一页：列出 `<仓库根>/src/content/posts` 下的 Markdown 文章，点开即可编辑，
+`Ctrl+S` 可强制保存，输入停顿时也会自动落盘，也能新建文件；「补全 YAML」让模型补齐缺失的内容字段（必填字段先按规则写），「发布」负责校验、提交与推送，构建仍交给博客自己的流水线。
+
+博客仓库位置是配置项，不是代码里的常量。
+
+## 安装
+
+需要 DeepSeek Harness 0.2.2 及以上，Web 或桌面端。
+
+1. 打开 **插件**，把本目录作为本地插件添加。
+2. 插件管理器若提示重启，重启一次；图标出现在左栏导航区。
+
+## 配置
+
+bundle patch 默认 `repoRoot: '~/Blog'`。要换仓库，改 `blog-desk` 这一行的
+`config.repoRoot`：
+
+```yaml
+- id: blog-desk
+  name: dsh-blog-desk
+  config:
+    repoRoot: 'D:\sites\my-blog'
+```
+
+页头会显示解析出来的文章目录；`<仓库根>/src/content/posts` 不存在时插件直接报错，
+不会静默启动。
+
+## 范围
+
+写、补、发。**补全**会让当前模型补上缺失的内容字段（`category`、`description`、`tags`），
+已有值一律不动；`title`（取文件名）与 `published`（取当天）先按规则写好，
+模型不可用时这些字段保持为空并报出原因，不拿猜测值冒充补全。
+模型默认用应用当前的默认模型，面板里可以另选，选择记在浏览器；服务端会先校验再调用。
+`config.llm = { provider, model }` 仍可作为兜底路由。发布按钮先跑仓库自己的 `check-posts`，
+通过后才跑 `publish-post`；失败时把命令的完整输出贴回面板。删除文章会先确认，再移入 Windows 回收站，误点可恢复。
+列表按修改时间排序、标出草稿、可按文件名过滤，并支持多选删除。发布前先弹确认，列出待提交文件与最近提交，再执行 commit 与 push。
+标签提供现有标签的一键追加，分类带候选列表（都来自博客里已用的值）；顶栏显示字数，回车自动续列，已带 `updated` 的文章保存时会把该日期更新为当天。
+front matter 收在悬停面板里，点一下固定；一个按钮在「实时 / 源码」间切换：实时是 CodeMirror 6 的 Obsidian 式装饰（语法标记隐藏、文字带样式，光标或选区所在行露出原文），源码是整份纯文本。实时覆盖 h1–h4、加粗、斜体、删除线、行内代码、链接、引用、列表与管道表格（光标不在表内时渲染成表格块），`$…$`、`$$…$$` 公式经 CDN 的 KaTeX 排版（取不到就显示 TeX 原文）。
+文件名是唯一来源：改名会重写 `title`，保存时两者保持一致。面板覆盖主题的全部 front matter 字段。
+点站点名会打开原生目录选择器（桌面走 Electron，Web 走宿主选择器），选中的根目录先校验
+`<root>/src/content/posts`，按 profile 记住；没有选择器时退回手输路径。
+列表可折叠。暂不读取 `.pages.yml`。
+实时只渲染 Markdown 结构，不是站点主题样式——真实样式要过 Astro 构建。
+
+## 开发
+
+`client.js` 是构建产物：`client.src.js` 与 `src/markdown-live.js` 由 esbuild 打包（`pnpm build`），
+CodeMirror 与语言包全部内联。`pnpm check` 会先重建再跑验证门：在 VM 里加载产物、用桩 React 挂载页面、
+并断言装饰规则。
+
+## 边界
+
+浏览器侧不碰文件系统。`/blog-desk` 下十条 Host 路由分别负责列表、读取/写入、补全、改名、删除、发布、待发布队列、发布历史、模型清单与博客根。
+文件路由都把请求路径解析到 `<仓库根>/src/content/posts` 内，越界一律拒绝，且只认 `.md`。
+发布路由只在仓库根跑两条固定的 package 脚本，不接受页面上传来的命令。
+
+## 许可证
+
+MIT，见 `LICENSE`。内联的第三方代码（CodeMirror、Lezer 及其小型运行时依赖）列在 `THIRD-PARTY-NOTICES.md`；
+KaTeX 运行时从 CDN 加载，不在本仓库内分发。
