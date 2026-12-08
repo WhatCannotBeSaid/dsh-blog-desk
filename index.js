@@ -20,7 +20,8 @@ export const name = 'blog-desk'
 export const inject = ['webServer']
 
 /** Where the blog checkout lives when the patch says nothing. */
-const DEFAULT_REPO_ROOT = 'C:\\Blog'
+/** Where the blog checkout lives unless the loader config overrides it. */
+const DEFAULT_REPO_ROOT = path.join(os.homedir(), 'Blog')
 /** Posts live here; the value is fixed by the Astro theme, not by config. */
 const POSTS_SUBPATH = ['src', 'content', 'posts']
 /** Same cap for one request body and for one saved file. */

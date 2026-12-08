@@ -19,7 +19,7 @@ DeepSeek Harness 0.2.2 or newer, Web or Desktop.
 
 ## Configure
 
-The bundle patch ships `repoRoot: 'C:\Blog'`. To point the desk elsewhere, set
+The bundle patch defaults `repoRoot` to `~/Blog`. To point the desk elsewhere, set
 `config.repoRoot` on the `blog-desk` loader entry:
 
 ```yaml
@@ -88,7 +88,9 @@ scripts in the repository root — it accepts no command from the page.
 
 ## License
 
-MIT.
+MIT — see `LICENSE`. Bundled third-party code (CodeMirror, Lezer and their small
+runtime helpers) is listed in `THIRD-PARTY-NOTICES.md`; KaTeX is loaded from a CDN
+at runtime and is not redistributed here.
 
 ---
 
@@ -109,7 +111,7 @@ MIT.
 
 ## 配置
 
-bundle patch 默认 `repoRoot: 'C:\Blog'`。要换仓库，改 `blog-desk` 这一行的
+bundle patch 默认 `repoRoot: '~/Blog'`。要换仓库，改 `blog-desk` 这一行的
 `config.repoRoot`：
 
 ```yaml
@@ -153,4 +155,5 @@ CodeMirror 与语言包全部内联。`pnpm check` 会先重建再跑验证门�
 
 ## 许可证
 
-MIT。
+MIT，见 `LICENSE`。内联的第三方代码（CodeMirror、Lezer 及其小型运行时依赖）列在 `THIRD-PARTY-NOTICES.md`；
+KaTeX 运行时从 CDN 加载，不在本仓库内分发。

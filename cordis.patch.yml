@@ -4,13 +4,13 @@
 # root, and dsh-client-modules finds the browser half through the package's
 # `dsh.client` declaration.
 #
-# `repoRoot` is the only knob. Move the blog repository and change this line;
-# the code knows nothing about where it lives.
+# `repoRoot` is the only knob. It defaults to `~/Blog`; change this line when the
+# blog repository lives somewhere else.
 - insert:
     - id: blog-desk
       name: dsh-blog-desk
       config:
-        repoRoot: 'C:\Blog'
+        repoRoot: ''
         # Optional: pin the model used by the fill button. Without it the app's
         # current default model is used.
         # llm:

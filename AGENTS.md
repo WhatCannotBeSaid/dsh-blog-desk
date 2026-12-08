@@ -2,7 +2,7 @@
 
 ## 定位（一句话职责）
 
-在 DSH 里为 `C:\Blog`（Astro + Retypeset）提供写稿与发布面板：左栏导航区一个入口图标，点开主区域写作页，写完点发布即完成 check → commit → push。
+在 DSH 里为博客仓库（Astro + Retypeset，默认 `~/Blog`）提供写稿与发布面板：左栏导航区一个入口图标，点开主区域写作页，写完点发布即完成 check → commit → push。
 
 不是主题预览器：写作页有「实时 / 源码」两形态，实时形态按 Markdown 语法做渲染（标题、列表、引用、表格、代码块、公式、行内标记），**不是站点 Retypeset 主题的真实样式**——排版以构建产物为准。
 
@@ -36,7 +36,7 @@ slots.inject("sidebar.panellist", () => slots.register({
 
 ### 主区域与切换
 
-来源：`C:\Yu\dsh-blackhole-radio-lab\client.js`
+来源：另一本地插件 `dsh-blackhole-radio-lab` 的 `client.js`
 
 - `client.js:4456-4459` — 槽位注册统一走 `ctx.slots.inject(meta.name, () => ctx.slots.register(meta, component))`；未声明的槽位注册会抛错。
 - `client.js:4495-4498` — 主区域：`claim({ name: 'main', key: PANEL_ID }, component)`。
@@ -46,7 +46,7 @@ slots.inject("sidebar.panellist", () => slots.register({
 
 ### Host 侧
 
-来源：`C:\Yu\dsh-blackhole-radio-lab\index.js`
+来源：`dsh-blackhole-radio-lab` 的 `index.js`
 
 - `index.js:36` — `export const inject = ['webServer']`。
 - `index.js:477-483` — `const webServer = ctx.get('webServer')` 后 `webServer.register({...})`，返回 dispose。
@@ -62,7 +62,7 @@ slots.inject("sidebar.panellist", () => slots.register({
 ### M1 写作页（先做，不做发布）
 
 - 左栏导航区图标入口 + 主区域写作页。
-- **仓库根走插件 Config，默认 `C:\Blog`**。`C:\Blog` 是否搬进 `C:\Yu` 尚未定，搬了只改配置，不改代码。
+- **仓库根走插件 Config，默认 `~/Blog`**。仓库搬家只改配置，不改代码。
 - 列出 `<仓库根>\src\content\posts` 下的 `.md`；打开、编辑、`Ctrl+S` 保存；新建文件。
 - Host 侧：`webServer.register` 提供列表 / 读取 / 写入三个路由，只允许 `src/content/posts` 内的路径（必须在服务端校验，不能只靠前端）。
 - 验收：新建一个文件 → 输入中文 → 保存 → 切到别的地方再切回 → 内容还在；用别的工具读该文件确认落盘。

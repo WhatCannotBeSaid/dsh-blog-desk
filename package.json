@@ -1,7 +1,7 @@
 {
   "name": "dsh-blog-desk",
   "version": "0.1.0",
-  "description": "Write Astro blog posts for C:\\Blog from DeepSeek Harness.",
+  "description": "Write Astro blog posts from DeepSeek Harness.",
   "type": "module",
   "main": "index.js",
   "exports": {
