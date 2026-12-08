@@ -197,19 +197,18 @@ window.__ModuleLoader__.load({
   font-size: 13px;
   line-height: 1;
 }
-.bd-bar {
-  flex: 0 0 auto;
-  display: flex;
-  gap: 12px;
-  min-height: 24px;
-  padding: 3px 14px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
+.bd-head__status {
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.bd-bar--error { color: var(--dsw-alias-state-error-primary); }
-.bd-bar--warn { color: var(--dsw-alias-state-warn-primary); }
-.bd-bar--ok { color: var(--dsw-alias-state-success-primary); }
+.bd-head__status--error { color: var(--dsw-alias-state-error-primary); }
+.bd-head__status--warn { color: var(--dsw-alias-state-warn-primary); }
+.bd-head__status--ok { color: var(--dsw-alias-state-success-primary); }
 .bd-body { flex: 1 1 auto; min-height: 0; display: flex; }
 .bd-list {
   flex: 0 0 260px;
@@ -969,6 +968,7 @@ window.__ModuleLoader__.load({
       const split = bdSplit(content)
       const front = split.front
 
+      const statusText = status.text || (dirty ? t('unsaved') : '')
       const children = [
         h(
           'header',
@@ -1010,6 +1010,16 @@ window.__ModuleLoader__.load({
                 },
                 siteTitle || t('title'),
               ),
+          statusText
+            ? h(
+                'span',
+                {
+                  className: `bd-head__status${status.tone ? ` bd-head__status--${status.tone}` : ''}`,
+                  role: 'status',
+                },
+                statusText,
+              )
+            : null,
           h('input', {
             className: 'bd-input',
             value: newName,
@@ -1048,15 +1058,6 @@ window.__ModuleLoader__.load({
           ),
         ),
       ]
-
-      const statusText = status.text || (dirty ? t('unsaved') : '')
-      children.push(
-        h(
-          'div',
-          { className: `bd-bar${status.tone ? ` bd-bar--${status.tone}` : ''}`, role: 'status' },
-          h('span', null, statusText),
-        ),
-      )
 
       children.push(
         h(
