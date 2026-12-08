@@ -43,7 +43,9 @@ The model route defaults to the app's current default model and can be picked in
 the panel; the choice is remembered per browser and validated by the Host. Set
 `config.llm = { provider, model }` on the loader row to pin the fallback. The
 publish button runs the repository's own `check-posts` first and only then
-`publish-post`; a failure returns the full command output to the page. The front matter is a form that peeks
+`publish-post`; a failure returns the full command output to the page. Deleting a
+post sends the file to the Windows recycle bin after a confirmation, so an
+accidental click stays recoverable. The front matter is a form that peeks
 on hover and pins when clicked; one button flips between that panel view and the
 raw file. The file name is the source of
 truth: renaming the file rewrites `title`, and saving keeps the two equal. The
@@ -108,7 +110,7 @@ bundle patch 默认 `repoRoot: 'C:\Blog'`。要换仓库，改 `blog-desk` 这�
 模型不可用时这些字段保持为空并报出原因，不拿猜测值冒充补全。
 模型默认用应用当前的默认模型，面板里可以另选，选择记在浏览器；服务端会先校验再调用。
 `config.llm = { provider, model }` 仍可作为兜底路由。发布按钮先跑仓库自己的 `check-posts`，
-通过后才跑 `publish-post`；失败时把命令的完整输出贴回面板。
+通过后才跑 `publish-post`；失败时把命令的完整输出贴回面板。删除文章会先确认，再移入 Windows 回收站，误点可恢复。
 front matter 收在悬停面板里，点一下固定；一个按钮在「表单 / 源码」间切换。
 文件名是唯一来源：改名会重写 `title`，保存时两者保持一致。面板覆盖主题的全部 front matter 字段。
 点站点名会打开原生目录选择器（桌面走 Electron，Web 走宿主选择器），选中的根目录先校验

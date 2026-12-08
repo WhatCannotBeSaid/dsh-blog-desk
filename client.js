@@ -40,6 +40,9 @@ window.__ModuleLoader__.load({
         publishing: '发布中…',
         published: '已发布',
         publishFailed: '发布失败',
+        delete: '删除',
+        confirmDelete: '把这篇移入回收站？',
+        deleted: '已移入回收站',
         fill: '补全 YAML',
         filled: '已补全',
         fillNothing: '没有需要补的字段',
@@ -81,6 +84,9 @@ window.__ModuleLoader__.load({
         publishing: 'Publishing…',
         published: 'Published',
         publishFailed: 'Publish failed',
+        delete: 'Delete',
+        confirmDelete: 'Move this post to the recycle bin?',
+        deleted: 'Moved to the recycle bin',
         fill: 'Fill YAML',
         filled: 'Filled',
         fillNothing: 'Nothing to fill',
@@ -803,6 +809,29 @@ window.__ModuleLoader__.load({
         }
       }, [current, dirty, publishing, save, t])
 
+      /** Deleting is recoverable: the Host sends the file to the recycle bin. */
+      const remove = useCallback(async () => {
+        if (!current || busy) return
+        if (!window.confirm(`${t('confirmDelete')}\n${current}`)) return
+        try {
+          setBusy(true)
+          await api(`${API}/delete`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ path: current }),
+          })
+          setCurrent('')
+          setContent('')
+          setDirty(false)
+          setStatus({ tone: 'ok', text: t('deleted') })
+          await refresh()
+        } catch (error) {
+          setStatus({ tone: 'error', text: error.message })
+        } finally {
+          setBusy(false)
+        }
+      }, [busy, current, refresh, t])
+
       const createFile = useCallback(async () => {
         const raw = newName.trim()
         if (!raw) return
@@ -1039,6 +1068,11 @@ window.__ModuleLoader__.load({
               onClick: publish,
             },
             publishing ? t('publishing') : t('publish'),
+          ),
+          h(
+            'button',
+            { className: 'bd-btn', disabled: busy || !current, onClick: remove },
+            t('delete'),
           ),
         ),
       ]

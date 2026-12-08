@@ -181,6 +181,11 @@ export function apply(ctx, config) {
     },
     {
       kind: 'exact',
+      path: '/blog-desk/delete',
+      handler: (req, res) => run(res, () => handleDelete(req, current.postsRoot)),
+    },
+    {
+      kind: 'exact',
       path: '/blog-desk/root',
       handler: (req, res) =>
         run(res, () =>
@@ -211,6 +216,60 @@ function run(res, handle) {
       sendJson(res, status, { error: error && error.message ? error.message : String(error) })
     },
   )
+}
+
+/**
+ * Send one post to the Windows recycle bin.
+ *
+ * Deletion is deliberate and recoverable: Node has no recycle API, so the
+ * bundled PowerShell does it, and the path travels through the environment
+ * rather than the command line so a name with quotes cannot change the script.
+ */
+function recycleFile(abs) {
+  return new Promise((resolve, reject) => {
+    const script =
+      "Add-Type -AssemblyName Microsoft.VisualBasic; " +
+      "[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($env:BD_RECYCLE, 'OnlyErrorDialogs', 'SendToRecycleBin')"
+    const child = spawn('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      env: { ...process.env, BD_RECYCLE: abs },
+      windowsHide: true,
+    })
+    let stderr = ''
+    child.stderr.on('data', (chunk) => {
+      stderr += String(chunk)
+    })
+    child.on('error', reject)
+    child.on('close', (code) => {
+      if (code === 0) resolve()
+      else reject(httpError(500, `移入回收站失败：${stderr.trim() || `退出码 ${code}`}`))
+    })
+  })
+}
+
+/** Delete one post after confirming it exists inside the posts directory. */
+async function handleDelete(req, postsRoot) {
+  const method = String(req.method || 'GET').toUpperCase()
+  if (method !== 'POST') throw httpError(405, '不支持的方法')
+  assertSameOrigin(req)
+  assertJson(req)
+
+  let payload
+  try {
+    payload = JSON.parse(await readBody(req))
+  } catch (error) {
+    if (error && error.status) throw error
+    throw httpError(400, '请求体必须是 JSON')
+  }
+  if (!payload || typeof payload.path !== 'string') throw httpError(400, '缺少文件路径')
+
+  const abs = resolvePost(postsRoot, payload.path)
+  try {
+    await fs.access(abs)
+  } catch {
+    throw httpError(404, '文件不存在')
+  }
+  await recycleFile(abs)
+  return { path: payload.path }
 }
 
 async function handleFile(req, postsRoot) {
