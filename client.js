@@ -829,12 +829,6 @@ window.__ModuleLoader__.load({
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ path: name, content: '', create: true }),
           })
-          // A new post starts with the front matter the form needs.
-          await api(`${API}/frontmatter`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ path: data.path }),
-          })
           setNewName('')
           await refresh()
           await openFile(data.path, true)
