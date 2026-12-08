@@ -33,6 +33,8 @@ const MAX_OUTPUT_BYTES = 256 * 1024
 const AI_EXCERPT_CHARS = 4000
 /** One suggestion call may take this long. */
 const AI_TIMEOUT_MS = 60 * 1000
+/** Output cap; reasoning tokens count toward it, so leave room for the JSON. */
+const AI_MAX_TOKENS = 1500
 /**
  * One routing id for this plugin instance.
  *
@@ -320,6 +322,7 @@ async function suggestWithModel(io, input, picked) {
   const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS)
   let text = ''
   let failure = null
+  let finishKind = ''
   try {
     const request = {
       provider: route.provider,
@@ -344,7 +347,7 @@ async function suggestWithModel(io, input, picked) {
           ],
         },
       ],
-      maxTokens: 400,
+      maxTokens: AI_MAX_TOKENS,
       signal: controller.signal,
     }
     for await (const chunk of llm.stream(request)) {
@@ -355,6 +358,7 @@ async function suggestWithModel(io, input, picked) {
         // The adapter contract puts the reason inside the terminal chunk;
         // accept a bare `kind` too so an adapter variant cannot hide a failure.
         const end = chunk.reason && typeof chunk.reason === 'object' ? chunk.reason : chunk
+        finishKind = String(end.kind || '')
         if (end.kind === 'error' || end.kind === 'aborted') {
           failure = end.failure || { message: String(end.kind) }
         }
@@ -368,7 +372,11 @@ async function suggestWithModel(io, input, picked) {
 
   if (failure) throw new Error(failure.message || '模型调用失败')
   const idea = parseSuggestion(text)
-  if (!idea) throw new Error(`模型没有返回可用的 JSON：${text.trim().slice(0, 80) || '（无内容）'}`)
+  if (!idea) {
+    throw new Error(
+      `模型没有返回可用的 JSON（finish=${finishKind || 'none'}，${text.length} 字）：${text.trim().slice(0, 80) || '（无内容）'}`,
+    )
+  }
   return idea
 }
 
