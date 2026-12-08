@@ -46,8 +46,10 @@ publish button runs the repository's own `check-posts` first and only then
 `publish-post`; a failure returns the full command output to the page. Deleting a
 post sends the file to the Windows recycle bin after a confirmation, so an
 accidental click stays recoverable. The front matter is a form that peeks
-on hover and pins when clicked; one button flips between that panel view and the
-raw file. The file name is the source of
+on hover and pins when clicked; one button flips between **Live** (the body plus a
+rendered preview under it) and **Source** (the whole raw file). The preview covers a
+small Markdown subset and typesets `$…$` / `$$…$$` math through KaTeX loaded from
+the CDN; without the CDN the TeX source stays visible. The file name is the source of
 truth: renaming the file rewrites `title`, and saving keeps the two equal. The
 panel covers the theme's whole front matter schema. Clicking the blog's name opens
 the native folder chooser (Electron on the desktop app, the Host chooser on Web)
@@ -111,7 +113,7 @@ bundle patch 默认 `repoRoot: 'C:\Blog'`。要换仓库，改 `blog-desk` 这�
 模型默认用应用当前的默认模型，面板里可以另选，选择记在浏览器；服务端会先校验再调用。
 `config.llm = { provider, model }` 仍可作为兜底路由。发布按钮先跑仓库自己的 `check-posts`，
 通过后才跑 `publish-post`；失败时把命令的完整输出贴回面板。删除文章会先确认，再移入 Windows 回收站，误点可恢复。
-front matter 收在悬停面板里，点一下固定；一个按钮在「表单 / 源码」间切换。
+front matter 收在悬停面板里，点一下固定；一个按钮在「实时 / 源码」间切换：实时是正文编辑，下方实时渲染预览（Markdown 子集，`$…$`、`$$…$$` 公式经 CDN 的 KaTeX 排版，取不到就显示 TeX 原文），源码是整份原文。
 文件名是唯一来源：改名会重写 `title`，保存时两者保持一致。面板覆盖主题的全部 front matter 字段。
 点站点名会打开原生目录选择器（桌面走 Electron，Web 走宿主选择器），选中的根目录先校验
 `<root>/src/content/posts`，按 profile 记住；没有选择器时退回手输路径。

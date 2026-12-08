@@ -58,7 +58,7 @@ window.__ModuleLoader__.load({
         fieldDescription: '描述',
         fieldTags: '标签',
         fieldDraft: '草稿',
-        formView: '表单',
+        liveView: '实时',
         sourceView: '源码',
         model: '模型',
         modelDefault: '默认模型',
@@ -101,7 +101,7 @@ window.__ModuleLoader__.load({
         fieldDescription: 'Description',
         fieldTags: 'Tags',
         fieldDraft: 'Draft',
-        formView: 'Form',
+        liveView: 'Live',
         sourceView: 'Source',
         model: 'Model',
         modelDefault: 'Default model',
@@ -336,6 +336,62 @@ window.__ModuleLoader__.load({
   tab-size: 2;
 }
 .bd-editor::placeholder { color: var(--dsw-alias-state-idle-primary); }
+.bd-preview {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 20px 24px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.bd-preview > :first-child { margin-top: 0; }
+.bd-preview h1, .bd-preview h2, .bd-preview h3, .bd-preview h4 {
+  margin: 1.1em 0 0.45em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.bd-preview h1 { font-size: 1.5em; }
+.bd-preview h2 { font-size: 1.25em; }
+.bd-preview h3 { font-size: 1.1em; }
+.bd-preview p { margin: 0.6em 0; }
+.bd-preview ul, .bd-preview ol { margin: 0.6em 0; padding-left: 1.5em; }
+.bd-preview li { margin: 0.2em 0; }
+.bd-preview blockquote {
+  margin: 0.7em 0;
+  padding: 0.1em 0 0.1em 12px;
+  border-left: 2px solid var(--dsw-alias-border-l1);
+  color: var(--dsw-alias-label-secondary);
+}
+.bd-preview code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2);
+  font-family: var(--dsw-font-mono);
+  font-size: 0.92em;
+}
+.bd-preview .bd-code {
+  margin: 0.7em 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-base);
+  overflow: auto;
+}
+.bd-preview .bd-code code { padding: 0; background: transparent; }
+.bd-preview img { max-width: 100%; height: auto; border-radius: 4px; }
+.bd-preview a { color: var(--dsw-alias-brand-primary); text-decoration: none; }
+.bd-preview a:hover { text-decoration: underline; }
+.bd-preview hr {
+  margin: 1.2em 0;
+  border: 0;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+.bd-preview .bd-math-block { display: block; margin: 0.7em 0; text-align: center; }
+.bd-preview .bd-math { font-family: var(--dsw-font-mono); }
 .bd-out {
   flex: 0 0 auto;
   display: flex;
@@ -541,6 +597,160 @@ window.__ModuleLoader__.load({
       return `${bom}---\n${front}\n---\n${body}`
     }
     // #endregion
+    // #region markdown renderer (exercised by tools/check-client.mjs)
+    /** HTML-escape text before any tag is added. */
+    function mdEscape(text) {
+      return String(text).replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      }[char]))
+    }
+
+    /** Only http(s), mail and relative targets become links. */
+    function mdUrl(raw) {
+      const url = String(raw || '').trim()
+      if (/^(?:https?:\/\/|mailto:|\/|#|\.\/|\.\.\/)/i.test(url)) return mdEscape(url)
+      return '#'
+    }
+
+    /**
+     * One line of inline Markdown: code, math, links, images, emphasis.
+     * Code and math are held aside first so their contents are never re-read
+     * as emphasis; the rest is escaped before any tag is added.
+     */
+    function mdInline(text) {
+      const held = []
+      const hold = (html) => `\u0000${held.push(html) - 1}\u0000`
+      let value = String(text)
+      value = value.replace(/`([^`]+)`/g, (_, code) => hold(`<code>${mdEscape(code)}</code>`))
+      value = value.replace(/\$([^$\n]+)\$/g, (_, tex) => hold(
+        `<span class="bd-math" data-tex="${mdEscape(tex.trim())}">${mdEscape(tex.trim())}</span>`,
+      ))
+      value = mdEscape(value)
+      value = value.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) =>
+        `<img alt="${mdEscape(alt)}" src="${mdUrl(src)}">`)
+      value = value.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) =>
+        `<a href="${mdUrl(href)}" target="_blank" rel="noreferrer">${label}</a>`)
+      value = value.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      value = value.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+      value = value.replace(/~~([^~]+)~~/g, '<del>$1</del>')
+      value = value.replace(/\n/g, '<br>')
+      return value.replace(/\u0000(\d+)\u0000/g, (_, index) => held[Number(index)])
+    }
+
+    /** A block starts a new element; anything else joins the paragraph. */
+    function mdStartsBlock(line) {
+      return /^\s*$/.test(line) || /^```/.test(line) || /^#{1,6}\s+/.test(line) ||
+        /^(?:---+|\*\*\*+|___+)\s*$/.test(line) || /^>/.test(line) ||
+        /^\s*[-*+]\s+/.test(line) || /^\s*\d+[.)]\s+/.test(line) || /^\$\$/.test(line)
+    }
+
+    /** Markdown body to preview HTML; a deliberately small subset. */
+    function renderMarkdown(source) {
+      const lines = String(source || '').replace(/\r\n/g, '\n').split('\n')
+      const out = []
+      let list = null
+      let index = 0
+      const flush = () => {
+        if (!list) return
+        out.push(`<${list.tag}>${list.items.map((item) => `<li>${item}</li>`).join('')}</${list.tag}>`)
+        list = null
+      }
+
+      while (index < lines.length) {
+        const line = lines[index]
+        if (/^```/.test(line)) {
+          flush()
+          const lang = line.slice(3).trim()
+          const code = []
+          index += 1
+          while (index < lines.length && !/^```/.test(lines[index])) {
+            code.push(lines[index])
+            index += 1
+          }
+          index += 1
+          const attrs = lang ? ` data-lang="${mdEscape(lang)}"` : ''
+          out.push(`<pre class="bd-code"><code${attrs}>${mdEscape(code.join('\n'))}</code></pre>`)
+          continue
+        }
+        if (/^\s*\$\$\s*$/.test(line)) {
+          flush()
+          const tex = []
+          index += 1
+          while (index < lines.length && !/^\s*\$\$\s*$/.test(lines[index])) {
+            tex.push(lines[index])
+            index += 1
+          }
+          index += 1
+          const body = mdEscape(tex.join('\n').trim())
+          out.push(`<div class="bd-math-block" data-tex="${body}">${body}</div>`)
+          continue
+        }
+        const blockMath = /^\s*\$\$(.*?)\$\$\s*$/.exec(line)
+        if (blockMath) {
+          flush()
+          out.push(`<div class="bd-math-block" data-tex="${mdEscape(blockMath[1].trim())}">${mdEscape(blockMath[1].trim())}</div>`)
+          index += 1
+          continue
+        }
+        if (/^\s*$/.test(line)) {
+          flush()
+          index += 1
+          continue
+        }
+        const heading = /^(#{1,6})\s+(.*)$/.exec(line)
+        if (heading) {
+          flush()
+          const level = heading[1].length
+          out.push(`<h${level}>${mdInline(heading[2])}</h${level}>`)
+          index += 1
+          continue
+        }
+        if (/^(?:---+|\*\*\*+|___+)\s*$/.test(line)) {
+          flush()
+          out.push('<hr>')
+          index += 1
+          continue
+        }
+        const quote = /^>\s?(.*)$/.exec(line)
+        if (quote) {
+          flush()
+          out.push(`<blockquote>${mdInline(quote[1])}</blockquote>`)
+          index += 1
+          continue
+        }
+        const bullet = /^\s*[-*+]\s+(.*)$/.exec(line)
+        if (bullet) {
+          if (!list || list.tag !== 'ul') {
+            flush()
+            list = { tag: 'ul', items: [] }
+          }
+          list.items.push(mdInline(bullet[1]))
+          index += 1
+          continue
+        }
+        const ordered = /^\s*\d+[.)]\s+(.*)$/.exec(line)
+        if (ordered) {
+          if (!list || list.tag !== 'ol') {
+            flush()
+            list = { tag: 'ol', items: [] }
+          }
+          list.items.push(mdInline(ordered[1]))
+          index += 1
+          continue
+        }
+        flush()
+        const paragraph = [line]
+        index += 1
+        while (index < lines.length && !mdStartsBlock(lines[index])) {
+          paragraph.push(lines[index])
+          index += 1
+        }
+        out.push(`<p>${mdInline(paragraph.join('\n'))}</p>`)
+      }
+      flush()
+      return out.join('\n')
+    }
+    // #endregion
 
     /** One request; a failed status carries the Host's own reason. */
     async function api(url, options) {
@@ -555,6 +765,38 @@ window.__ModuleLoader__.load({
         throw new Error((data && data.error) || `${response.status} ${response.statusText}`)
       }
       return data
+    }
+
+    // KaTeX is loaded on first preview with math; the app ships only its fonts.
+    const KATEX_JS = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js'
+    const KATEX_CSS = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css'
+    let katexPromise = null
+
+    function loadKatex() {
+      if (katexPromise) return katexPromise
+      katexPromise = new Promise((resolve) => {
+        if (globalThis.katex) {
+          resolve(globalThis.katex)
+          return
+        }
+        if (typeof document === 'undefined') {
+          resolve(null)
+          return
+        }
+        if (!document.querySelector('link[data-bd-katex]')) {
+          const link = document.createElement('link')
+          link.rel = 'stylesheet'
+          link.href = KATEX_CSS
+          link.dataset.bdKatex = '1'
+          document.head.appendChild(link)
+        }
+        const script = document.createElement('script')
+        script.src = KATEX_JS
+        script.onload = () => resolve(globalThis.katex || null)
+        script.onerror = () => resolve(null)
+        document.head.appendChild(script)
+      })
+      return katexPromise
     }
 
     function Desk({ t, uiWorkspace }) {
@@ -572,7 +814,9 @@ window.__ModuleLoader__.load({
       // separator is still being entered; the source is patched on every change.
       const [tagText, setTagText] = useState('')
       // One button flips between the panel+body view and the raw file.
-      const [view, setView] = useState('form')
+      // Two views: live shows the body with a rendered preview under it; source
+      // shows the whole raw file for hand edits.
+      const [view, setView] = useState('live')
       // The editable file name; the title is derived from it, never typed.
       const [nameText, setNameText] = useState('')
       // The metadata panel peeks on hover and stays only when pinned.
@@ -587,7 +831,10 @@ window.__ModuleLoader__.load({
       const [siteTitle, setSiteTitle] = useState('')
       // Non-null while a root path is typed by hand (native picker unavailable).
       const [rootEdit, setRootEdit] = useState(null)
+      // Body markup rendered shortly after typing stops.
+      const [previewHtml, setPreviewHtml] = useState('')
       const editorRef = useRef(null)
+      const previewRef = useRef(null)
       const logRef = useRef(null)
       const metaRef = useRef(null)
       const formRef = useRef(null)
@@ -675,6 +922,41 @@ window.__ModuleLoader__.load({
         }, 800)
         return () => clearTimeout(timer)
       }, [content, current, dirty, save])
+
+      // Render the body shortly after a pause; typing never blocks on it.
+      useEffect(() => {
+        if (view !== 'live' || !current) return undefined
+        const timer = setTimeout(() => {
+          setPreviewHtml(renderMarkdown(bdSplit(content).body))
+        }, 120)
+        return () => clearTimeout(timer)
+      }, [content, current, view])
+
+      // Typeset the formulas the preview just emitted; a failed load keeps the
+      // TeX source readable instead of leaving empty boxes.
+      useEffect(() => {
+        const box = previewRef.current
+        if (!box || !previewHtml) return undefined
+        const nodes = Array.from(box.querySelectorAll('[data-tex]'))
+        if (nodes.length === 0) return undefined
+        let alive = true
+        loadKatex().then((katex) => {
+          if (!alive || !katex) return
+          for (const node of nodes) {
+            try {
+              katex.render(node.dataset.tex, node, {
+                throwOnError: false,
+                displayMode: node.classList.contains('bd-math-block'),
+              })
+            } catch {
+              /* keep the source text */
+            }
+          }
+        })
+        return () => {
+          alive = false
+        }
+      }, [previewHtml])
 
       const fill = useCallback(async () => {
         if (!current || lockRef.current) return
@@ -1060,9 +1342,9 @@ window.__ModuleLoader__.load({
             {
               type: 'button',
               className: 'bd-btn',
-              onClick: () => setView(view === 'form' ? 'source' : 'form'),
+              onClick: () => setView(view === 'live' ? 'source' : 'live'),
             },
-            t(view === 'form' ? 'formView' : 'sourceView'),
+            t(view === 'live' ? 'liveView' : 'sourceView'),
           ),
           h(
             'button',
@@ -1141,7 +1423,7 @@ window.__ModuleLoader__.load({
                       onBlur: () => commitRename(),
                     }),
                   ),
-                  current && view === 'form' && (pinned || hovering)
+                  current && (pinned || hovering)
                     ? h(
                         'div',
                         {
@@ -1347,7 +1629,7 @@ window.__ModuleLoader__.load({
             h('textarea', {
               ref: editorRef,
               className: 'bd-editor',
-              value: view === 'form' && front !== null ? split.body : content,
+              value: view === 'live' && front !== null ? split.body : content,
               disabled: !current,
               readOnly: busy,
               spellCheck: false,
@@ -1356,10 +1638,17 @@ window.__ModuleLoader__.load({
               onChange: (event) => {
                 const next = event.target.value
                 // Form view holds the body; the panel rebuilds the front matter.
-                setContent(view === 'form' && front !== null ? bdJoin(front, next, split.bom) : next)
+                setContent(view === 'live' && front !== null ? bdJoin(front, next, split.bom) : next)
                 setDirty(true)
               },
             }),
+            view === 'live' && current
+              ? h('div', {
+                  className: 'bd-preview',
+                  ref: previewRef,
+                  dangerouslySetInnerHTML: { __html: previewHtml },
+                })
+              : null,
           ),
         ),
       )

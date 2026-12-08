@@ -78,7 +78,8 @@ const fakeCtx = {
 
 // Hook values in call order: posts, root, current, content, dirty, busy,
 // status, newName, publishing, publishResult, tagText, view, nameText,
-// hovering, pinned, listOpen, modelRoutes, modelKeyValue, siteTitle, rootEdit.
+// hovering, pinned, listOpen, modelRoutes, modelKeyValue, siteTitle, rootEdit,
+// previewHtml.
 const preset = [
   ['测试.md'],
   'C:\\Blog\\src\\content\\posts',
@@ -91,7 +92,7 @@ const preset = [
   false,
   null,
   '',
-  'form',
+  'live',
   '测试',
   false,
   false,
@@ -100,6 +101,7 @@ const preset = [
   '',
   '不系舟',
   null,
+  '',
 ]
 let presetIndex = 0
 let created = 0
@@ -137,7 +139,7 @@ presetIndex = 0
 registered.main()
 
 // The pinned metadata panel is the other branch of the same header.
-preset[11] = 'form'
+preset[11] = 'live'
 preset[14] = true
 presetIndex = 0
 registered.main()
@@ -232,3 +234,23 @@ if (!bodyEdit.startsWith('---\ntitle: 手写标题') || !bodyEdit.endsWith('---\
 }
 
 console.log('front matter helpers OK')
+
+// The live preview renders a deliberately small Markdown subset; the checks
+// that matter are escaping and the math placeholders the typesetter reads.
+const mdStart = source.indexOf('// #region markdown renderer')
+const mdEnd = source.indexOf('// #endregion', mdStart)
+vm.runInContext(source.slice(mdStart, mdEnd), helperSandbox, { filename: 'markdown-renderer.js' })
+const { renderMarkdown } = helperSandbox
+const html = renderMarkdown(
+  '# 标题\n\n**粗** 和 `a<b`\n\n<script>x</script>\n\n[a](javascript:alert(1))\n\n$x^2$\n\n$$\na+b\n$$\n',
+)
+if (!html.includes('<h1>标题</h1>')) throw new Error('heading missing')
+if (!html.includes('<strong>粗</strong>')) throw new Error('strong missing')
+if (!html.includes('&lt;script&gt;')) throw new Error('raw html not escaped')
+if (html.includes('javascript:')) throw new Error('dangerous link kept')
+if (!html.includes('data-tex="x^2"')) throw new Error('inline math placeholder missing')
+if (!html.includes('data-tex="a+b"')) throw new Error('block math placeholder missing')
+const listHtml = renderMarkdown('- 一\n- 二\n\n1. 甲\n2. 乙')
+if (!listHtml.includes('<ul><li>一</li><li>二</li></ul>')) throw new Error('bullet list broken')
+if (!listHtml.includes('<ol><li>甲</li><li>乙</li></ol>')) throw new Error('ordered list broken')
+console.log('markdown renderer OK')
