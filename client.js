@@ -340,9 +340,8 @@ window.__ModuleLoader__.load({
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
-  padding: 10px 20px 24px;
-  border-top: 1px solid var(--dsw-alias-border-l1);
-  background: var(--dsw-alias-bg-layer-1);
+  padding: 14px 24px 28px;
+  background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
   font-size: 14px;
   line-height: 1.75;
@@ -1626,29 +1625,26 @@ window.__ModuleLoader__.load({
                     : null,
                 )
               : null,
-            h('textarea', {
-              ref: editorRef,
-              className: 'bd-editor',
-              value: view === 'live' && front !== null ? split.body : content,
-              disabled: !current,
-              readOnly: busy,
-              spellCheck: false,
-              placeholder: t('pick'),
-              'aria-label': t('title'),
-              onChange: (event) => {
-                const next = event.target.value
-                // Form view holds the body; the panel rebuilds the front matter.
-                setContent(view === 'live' && front !== null ? bdJoin(front, next, split.bom) : next)
-                setDirty(true)
-              },
-            }),
-            view === 'live' && current
+            view === 'live'
               ? h('div', {
-                  className: 'bd-preview',
+                  className: 'bd-preview bd-preview--only',
                   ref: previewRef,
                   dangerouslySetInnerHTML: { __html: previewHtml },
                 })
-              : null,
+              : h('textarea', {
+                  ref: editorRef,
+                  className: 'bd-editor',
+                  value: content,
+                  disabled: !current,
+                  readOnly: busy,
+                  spellCheck: false,
+                  placeholder: t('pick'),
+                  'aria-label': t('title'),
+                  onChange: (event) => {
+                    setContent(event.target.value)
+                    setDirty(true)
+                  },
+                }),
           ),
         ),
       )
