@@ -4,17 +4,30 @@
 # stale copy of another local plugin (radio lab, theme experiments) can never
 # leak into the instance; then only dsh-blog-desk is linked in. The model route
 # overlay lives in tools/debug-base.yml because the reset deletes profile files.
+#
+# The junction must be removed BEFORE the reset: replacing a profile whose
+# node_modules still links this repository makes the removal walk the junction
+# and strip the repository's .git control files (objects and refs survive, HEAD
+# and the index do not). Unlinking first keeps the reset inside the profile.
 $ErrorActionPreference = 'Stop'
-
-# A booted instance treats its working directory as a workspace and rewrites
-# file bookkeeping there: starting it with this repository as cwd removed .git
-# control files (HEAD, config, index) while history objects survived. Boot from
-# a neutral directory so the instance never adopts the repository.
-Set-Location $env:USERPROFILE
 
 $plugin = Split-Path -Parent $PSScriptRoot
 $profileDir = Join-Path $env:USERPROFILE '.dsh\profiles\debug-web'
 $port = 4811
+
+# A booted instance treats its working directory as a workspace and rewrites
+# file bookkeeping there: boot from a neutral directory so it never adopts the
+# repository.
+Set-Location $env:USERPROFILE
+
+function Remove-PluginJunctions([string]$directory) {
+  if (-not (Test-Path -LiteralPath $directory)) { return }
+  Get-ChildItem $directory -Force -Directory -ErrorAction SilentlyContinue |
+    Where-Object { $_.LinkType -eq 'Junction' } |
+    ForEach-Object {
+      cmd /c rmdir "`"$($_.FullName)`""
+    }
+}
 
 $listener = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($listener) {
@@ -22,27 +35,22 @@ if ($listener) {
   Start-Sleep -Seconds 1
 }
 
-dsh --profile debug-web --from-default-profile web --dump-config *> $null
-
-# The reset cannot remove the old profile while it still holds junctions to
-# local plugins, so it leaves one staging copy behind. Unlink those junctions
-# (rmdir on a junction removes the link only) and recycle the leftover.
+# Detach every link into local plugin repositories, then drop the leftovers of
+# earlier resets (their `previous` tree still holds the same junctions).
+Remove-PluginJunctions (Join-Path $profileDir 'node_modules')
 Add-Type -AssemblyName Microsoft.VisualBasic
 $profiles = Join-Path $env:USERPROFILE '.dsh\profiles'
 Get-ChildItem $profiles -Directory -Force -Filter '.debug-web.staging-*' -ErrorAction SilentlyContinue | ForEach-Object {
   $staging = $_.FullName
-  $modules = Join-Path $staging 'previous\node_modules'
-  if (Test-Path $modules) {
-    Get-ChildItem $modules -Force -Directory | Where-Object LinkType -eq 'Junction' | ForEach-Object {
-      cmd /c rmdir "`"$($_.FullName)`""
-    }
-  }
+  Remove-PluginJunctions (Join-Path $staging 'previous\node_modules')
   try {
     [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($staging, 'OnlyErrorDialogs', 'SendToRecycleBin')
   } catch {
     Write-Warning "left the staging copy in place: $staging"
   }
 }
+
+dsh --profile debug-web --from-default-profile web --dump-config *> $null
 
 $pkgPath = Join-Path $profileDir 'package.json'
 $pkg = Get-Content $pkgPath -Raw | ConvertFrom-Json
