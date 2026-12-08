@@ -44,7 +44,8 @@ the panel; the choice is remembered per browser and validated by the Host. Set
 `config.llm = { provider, model }` on the loader row to pin the fallback. The
 publish button runs the repository's own `check-posts` first and only then
 `publish-post`; a failure returns the full command output to the page. The front matter is a form that peeks
-on hover and pins when clicked; the source box shows the post body only. The file name is the source of
+on hover and pins when clicked; one button flips between that panel view and the
+raw file. The file name is the source of
 truth: renaming the file rewrites `title`, and saving keeps the two equal. The
 panel covers the theme's whole front matter schema. A list toggle folds the
 left column away. A `.pages.yml` is not consumed yet. Editing is plain text with
@@ -104,7 +105,7 @@ bundle patch 默认 `repoRoot: 'C:\Blog'`。要换仓库，改 `blog-desk` 这�
 模型默认用应用当前的默认模型，面板里可以另选，选择记在浏览器；服务端会先校验再调用。
 `config.llm = { provider, model }` 仍可作为兜底路由。发布按钮先跑仓库自己的 `check-posts`，
 通过后才跑 `publish-post`；失败时把命令的完整输出贴回面板。
-front matter 收在悬停面板里，点一下固定；正文框只显示正文。
+front matter 收在悬停面板里，点一下固定；一个按钮在「表单 / 源码」间切换。
 文件名是唯一来源：改名会重写 `title`，保存时两者保持一致。面板覆盖主题的全部 front matter 字段。
 列表可折叠。暂不读取 `.pages.yml`。
 编辑是等宽纯文本，没有实时渲染预览——UnoCSS 主题的实时预览在 `astro dev` 下不可信。

@@ -57,6 +57,8 @@ window.__ModuleLoader__.load({
         fieldDescription: '描述',
         fieldTags: '标签',
         fieldDraft: '草稿',
+        formView: '表单',
+        sourceView: '源码',
         model: '模型',
         modelDefault: '默认模型',
         fillFirst: '先点「补全 YAML」补出 front matter，再用表单编辑',
@@ -96,6 +98,8 @@ window.__ModuleLoader__.load({
         fieldDescription: 'Description',
         fieldTags: 'Tags',
         fieldDraft: 'Draft',
+        formView: 'Form',
+        sourceView: 'Source',
         model: 'Model',
         modelDefault: 'Default model',
         fillFirst: 'Fill YAML first to get front matter, then use the form',
@@ -312,6 +316,11 @@ window.__ModuleLoader__.load({
 }
 .bd-name:hover { border-color: var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); }
 .bd-name:focus { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-base); }
+.bd-view-toggle {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 10px;
+}
 .bd-editor {
   flex: 1 1 auto;
   min-height: 0;
@@ -561,6 +570,8 @@ window.__ModuleLoader__.load({
       // Tags are typed as text, so the field keeps its own text while the
       // separator is still being entered; the source is patched on every change.
       const [tagText, setTagText] = useState('')
+      // One button flips between the panel+body view and the raw file.
+      const [view, setView] = useState('form')
       // The editable file name; the title is derived from it, never typed.
       const [nameText, setNameText] = useState('')
       // The metadata panel peeks on hover and stays only when pinned.
@@ -1015,8 +1026,17 @@ window.__ModuleLoader__.load({
                       },
                       onBlur: () => commitRename(),
                     }),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'bd-btn bd-view-toggle',
+                        onClick: () => setView(view === 'form' ? 'source' : 'form'),
+                      },
+                      t(view === 'form' ? 'formView' : 'sourceView'),
+                    ),
                   ),
-                  current && front !== null && (pinned || hovering)
+                  current && view === 'form' && front !== null && (pinned || hovering)
                     ? h(
                         'div',
                         {
@@ -1219,7 +1239,7 @@ window.__ModuleLoader__.load({
                     : null,
                 )
               : null,
-            current && front === null
+            current && view === 'form' && front === null
               ? h(
                   'div',
                   { className: 'bd-form bd-form--hint' },
@@ -1230,7 +1250,7 @@ window.__ModuleLoader__.load({
             h('textarea', {
               ref: editorRef,
               className: 'bd-editor',
-              value: front !== null ? split.body : content,
+              value: view === 'form' && front !== null ? split.body : content,
               disabled: !current,
               readOnly: busy,
               spellCheck: false,
@@ -1238,9 +1258,8 @@ window.__ModuleLoader__.load({
               'aria-label': t('title'),
               onChange: (event) => {
                 const next = event.target.value
-                // The box holds the body; the front matter is rebuilt from the
-                // panel, so one save carries both.
-                setContent(front !== null ? bdJoin(front, next, split.bom) : next)
+                // Form view holds the body; the panel rebuilds the front matter.
+                setContent(view === 'form' && front !== null ? bdJoin(front, next, split.bom) : next)
                 setDirty(true)
               },
             }),
