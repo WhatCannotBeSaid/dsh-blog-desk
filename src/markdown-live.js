@@ -39,15 +39,10 @@ const LINES = {
   ATXHeading3: Decoration.line({ class: 'cm-h3' }),
   ATXHeading4: Decoration.line({ class: 'cm-h4' }),
   Blockquote: Decoration.line({ class: 'cm-quote' }),
-  FencedCode: Decoration.line({ class: 'cm-codeblock' }),
-  CodeBlock: Decoration.line({ class: 'cm-codeblock' }),
 }
 
 /** Syntax marks: hidden unless the line is part of the selection. */
 const MARKS_TO_HIDE = new Set(['HeaderMark', 'EmphasisMark', 'CodeMark', 'QuoteMark', 'LinkMark', 'URL'])
-
-/** Nodes whose lines must never be read as formulas. */
-const CODE_BLOCK_NODES = new Set(['FencedCode', 'CodeBlock', 'CodeText'])
 
 /** A bullet replaces its source mark; ordered markers stay readable as-is. */
 class BulletWidget extends WidgetType {
@@ -114,21 +109,35 @@ function parseTableRows(text) {
 }
 
 /**
- * Table blocks the live view can draw, minus any table the selection touches.
- * A table is replaced as a whole block, so it lives in a StateField: plugin
- * decorations may not cross line breaks.
+ * Blocks the live view draws as one widget: pipe tables and code blocks.
+ * A whole block is replaced, which a ViewPlugin may not do across line breaks,
+ * so these live in a StateField. A block under the selection stays as source.
+ * @returns `{kind, from, to}` plus rows (table) or lang/text (code).
  */
-export function tableBlocksFor(state) {
+export function stateBlocksFor(state) {
   const tree = ensureSyntaxTree(state, state.doc.length, 50) || syntaxTree(state)
   const blocks = []
   tree.iterate({
     enter: (node) => {
-      if (node.name !== 'Table') return
-      const first = state.doc.lineAt(node.from)
-      const last = state.doc.lineAt(Math.max(node.from, node.to - 1))
-      const rows = parseTableRows(state.sliceDoc(first.from, last.to))
-      if (rows) blocks.push({ from: first.from, to: last.to, rows })
-      return false
+      if (node.name === 'Table') {
+        const first = state.doc.lineAt(node.from)
+        const last = state.doc.lineAt(Math.max(node.from, node.to - 1))
+        const rows = parseTableRows(state.sliceDoc(first.from, last.to))
+        if (rows) blocks.push({ kind: 'table', from: first.from, to: last.to, rows })
+        return false
+      }
+      if (node.name === 'FencedCode' || node.name === 'CodeBlock') {
+        const first = state.doc.lineAt(node.from)
+        const last = state.doc.lineAt(Math.max(node.from, node.to - 1))
+        const lines = state.sliceDoc(first.from, last.to).split('\n')
+        const fenced = /^```/.test(lines[0])
+        const lang = fenced ? (/^```+\s*([^\s`]+)/.exec(lines[0]) || [])[1] || '' : ''
+        const body = fenced
+          ? lines.slice(1, /^\s*```+\s*$/.test(lines[lines.length - 1]) ? -1 : undefined).join('\n')
+          : lines.join('\n')
+        blocks.push({ kind: 'code', from: first.from, to: last.to, lang, text: body })
+        return false
+      }
     },
   })
   return blocks.filter(
@@ -182,26 +191,56 @@ class TableWidget extends WidgetType {
   }
 }
 
-function buildTableDecorations(state) {
-  const ranges = tableBlocksFor(state).map((block) =>
-    Decoration.replace({ block: true, widget: new TableWidget(block.rows) }).range(block.from, block.to),
-  )
+/** A fenced block draws as one preformatted box; clicking reveals its source. */
+class CodeWidget extends WidgetType {
+  constructor(text, lang) {
+    super()
+    this.text = text
+    this.lang = lang
+  }
+
+  eq(other) {
+    return other.text === this.text && other.lang === this.lang
+  }
+
+  toDOM() {
+    const pre = document.createElement('pre')
+    pre.className = 'cm-codeblock'
+    const code = document.createElement('code')
+    if (this.lang) code.className = `language-${this.lang}`
+    code.textContent = this.text
+    pre.appendChild(code)
+    return pre
+  }
+
+  ignoreEvent() {
+    return false
+  }
+}
+
+function buildBlockDecorations(state) {
+  const ranges = stateBlocksFor(state).map((block) => {
+    const widget =
+      block.kind === 'table' ? new TableWidget(block.rows) : new CodeWidget(block.text, block.lang)
+    return Decoration.replace({ block: true, widget }).range(block.from, block.to)
+  })
   return ranges.length > 0 ? Decoration.set(ranges, true) : Decoration.none
 }
 
-/** Whole-document table rendering; recomputed when the doc or selection moves. */
-function tableField() {
+/** Whole-document block rendering; recomputed when the doc or selection moves. */
+function blockField() {
   return StateField.define({
-    create: (state) => buildTableDecorations(state),
+    create: (state) => buildBlockDecorations(state),
     update(decorations, transaction) {
       if (!transaction.docChanged && !transaction.selection) return decorations
-      return buildTableDecorations(transaction.state)
+      return buildBlockDecorations(transaction.state)
     },
     provide: (field) => EditorView.decorations.from(field),
   })
 }
 
-/** Inline formulas need no whitespace at either edge and no currency trap. */const INLINE_MATH = /\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g
+/** Inline formulas need no whitespace at either edge and no currency trap. */
+const INLINE_MATH = /\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g
 /** Display formulas are single-line here; a multi-line one keeps its source. */
 const BLOCK_MATH = /\$\$(?!\s)([^$\n]+?)(?<!\s)\$\$/g
 
@@ -243,9 +282,12 @@ export function collectLiveRanges(state, visible, activeLines) {
         }
 
         if (name === 'InlineCode') inlineCode.push([node.from, node.to])
-        if (CODE_BLOCK_NODES.has(name)) {
+        if (name === 'FencedCode' || name === 'CodeBlock') {
+          // The whole block renders from the state field; its source takes no
+          // inline decoration, so a revealed fence keeps its backticks.
           const last = state.doc.lineAt(node.to).number
           for (let number = lineNumber; number <= last; number += 1) codeBlockLines.add(number)
+          return false
         }
 
         if (name === 'ListMark') {
@@ -379,7 +421,7 @@ export function createMarkdownEditor(parent, options) {
     keymap.of([...defaultKeymap, ...historyKeymap]),
     markdown({ base: markdownLanguage }),
     EditorView.lineWrapping,
-    tableField(),
+    blockField(),
     livePreview(options.renderMath),
     EditorView.updateListener.of((update) => {
       if (!update.docChanged || quiet) return

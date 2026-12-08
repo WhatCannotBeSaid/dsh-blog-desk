@@ -259,7 +259,7 @@ if (typeof globalThis.document === 'undefined') {
 }
 const { EditorState } = await import('@codemirror/state')
 const { markdown, markdownLanguage } = await import('@codemirror/lang-markdown')
-const { collectLiveRanges, tableBlocksFor } = await import('../src/markdown-live.js')
+const { collectLiveRanges, stateBlocksFor } = await import('../src/markdown-live.js')
 
 function rangesFor(text, active = []) {
   const state = EditorState.create({
@@ -289,23 +289,32 @@ if (all.some((item) => item.kind === 'math' && item.text.includes('5'))) {
   throw new Error('currency read as a formula')
 }
 
-// Tables render as one block, and only while the caret is outside them.
-const tableDoc = '| a | b |\n| --- | --- |\n| 1 | 2 |\n\n正文\n'
-const tableExtensions = [markdown({ base: markdownLanguage })]
-const tableState = EditorState.create({
-  doc: tableDoc,
-  selection: { anchor: tableDoc.length },
-  extensions: tableExtensions,
+// Tables and code fences render as single blocks, and only while the caret is
+// outside them.
+const blockDoc =
+  '| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```python\nx = 18\nx = 20\n```\n'
+const blockExtensions = [markdown({ base: markdownLanguage })]
+const blockState = EditorState.create({
+  doc: blockDoc,
+  selection: { anchor: blockDoc.length },
+  extensions: blockExtensions,
 })
-const tableBlocks = tableBlocksFor(tableState)
-eq('table parsed', tableBlocks.length, 1)
-eq('table rows', tableBlocks[0].rows, [['a', 'b'], ['1', '2']])
-const insideTable = EditorState.create({
-  doc: tableDoc,
-  selection: { anchor: 2 },
-  extensions: tableExtensions,
+const blocks = stateBlocksFor(blockState)
+const table = blocks.find((block) => block.kind === 'table')
+if (!table) throw new Error('table block missing')
+eq('table rows', table.rows, [['a', 'b'], ['1', '2']])
+const code = blocks.find((block) => block.kind === 'code')
+if (!code) throw new Error('code block missing')
+eq('code language', code.lang, 'python')
+eq('code text', code.text, 'x = 18\nx = 20')
+const insideBlock = EditorState.create({
+  doc: blockDoc,
+  selection: { anchor: 5 },
+  extensions: blockExtensions,
 })
-eq('selection reveals the table source', tableBlocksFor(insideTable).length, 0)
+const insideBlocks = stateBlocksFor(insideBlock)
+eq('selection reveals the table source', insideBlocks.some((block) => block.kind === 'table'), false)
+eq('other blocks still render', insideBlocks.some((block) => block.kind === 'code'), true)
 
 const onCursor = rangesFor(liveDoc, [1])
 if (onCursor.some((item) => item.kind === 'hide' && item.from === 0)) {

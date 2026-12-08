@@ -24879,12 +24879,9 @@
     ATXHeading2: Decoration.line({ class: "cm-h2" }),
     ATXHeading3: Decoration.line({ class: "cm-h3" }),
     ATXHeading4: Decoration.line({ class: "cm-h4" }),
-    Blockquote: Decoration.line({ class: "cm-quote" }),
-    FencedCode: Decoration.line({ class: "cm-codeblock" }),
-    CodeBlock: Decoration.line({ class: "cm-codeblock" })
+    Blockquote: Decoration.line({ class: "cm-quote" })
   };
   var MARKS_TO_HIDE = /* @__PURE__ */ new Set(["HeaderMark", "EmphasisMark", "CodeMark", "QuoteMark", "LinkMark", "URL"]);
-  var CODE_BLOCK_NODES = /* @__PURE__ */ new Set(["FencedCode", "CodeBlock", "CodeText"]);
   var BulletWidget = class extends WidgetType {
     eq() {
       return true;
@@ -24930,17 +24927,28 @@
     rows.splice(1, 1);
     return rows;
   }
-  function tableBlocksFor(state) {
+  function stateBlocksFor(state) {
     const tree = ensureSyntaxTree(state, state.doc.length, 50) || syntaxTree(state);
     const blocks = [];
     tree.iterate({
       enter: (node) => {
-        if (node.name !== "Table") return;
-        const first = state.doc.lineAt(node.from);
-        const last2 = state.doc.lineAt(Math.max(node.from, node.to - 1));
-        const rows = parseTableRows(state.sliceDoc(first.from, last2.to));
-        if (rows) blocks.push({ from: first.from, to: last2.to, rows });
-        return false;
+        if (node.name === "Table") {
+          const first = state.doc.lineAt(node.from);
+          const last2 = state.doc.lineAt(Math.max(node.from, node.to - 1));
+          const rows = parseTableRows(state.sliceDoc(first.from, last2.to));
+          if (rows) blocks.push({ kind: "table", from: first.from, to: last2.to, rows });
+          return false;
+        }
+        if (node.name === "FencedCode" || node.name === "CodeBlock") {
+          const first = state.doc.lineAt(node.from);
+          const last2 = state.doc.lineAt(Math.max(node.from, node.to - 1));
+          const lines = state.sliceDoc(first.from, last2.to).split("\n");
+          const fenced = /^```/.test(lines[0]);
+          const lang = fenced ? (/^```+\s*([^\s`]+)/.exec(lines[0]) || [])[1] || "" : "";
+          const body = fenced ? lines.slice(1, /^\s*```+\s*$/.test(lines[lines.length - 1]) ? -1 : void 0).join("\n") : lines.join("\n");
+          blocks.push({ kind: "code", from: first.from, to: last2.to, lang, text: body });
+          return false;
+        }
       }
     });
     return blocks.filter(
@@ -24987,18 +24995,41 @@
       return false;
     }
   };
-  function buildTableDecorations(state) {
-    const ranges = tableBlocksFor(state).map(
-      (block) => Decoration.replace({ block: true, widget: new TableWidget(block.rows) }).range(block.from, block.to)
-    );
+  var CodeWidget = class extends WidgetType {
+    constructor(text, lang) {
+      super();
+      this.text = text;
+      this.lang = lang;
+    }
+    eq(other) {
+      return other.text === this.text && other.lang === this.lang;
+    }
+    toDOM() {
+      const pre = document.createElement("pre");
+      pre.className = "cm-codeblock";
+      const code2 = document.createElement("code");
+      if (this.lang) code2.className = `language-${this.lang}`;
+      code2.textContent = this.text;
+      pre.appendChild(code2);
+      return pre;
+    }
+    ignoreEvent() {
+      return false;
+    }
+  };
+  function buildBlockDecorations(state) {
+    const ranges = stateBlocksFor(state).map((block) => {
+      const widget = block.kind === "table" ? new TableWidget(block.rows) : new CodeWidget(block.text, block.lang);
+      return Decoration.replace({ block: true, widget }).range(block.from, block.to);
+    });
     return ranges.length > 0 ? Decoration.set(ranges, true) : Decoration.none;
   }
-  function tableField() {
+  function blockField() {
     return StateField.define({
-      create: (state) => buildTableDecorations(state),
+      create: (state) => buildBlockDecorations(state),
       update(decorations2, transaction) {
         if (!transaction.docChanged && !transaction.selection) return decorations2;
-        return buildTableDecorations(transaction.state);
+        return buildBlockDecorations(transaction.state);
       },
       provide: (field) => EditorView.decorations.from(field)
     });
@@ -25030,9 +25061,10 @@
             return false;
           }
           if (name2 === "InlineCode") inlineCode.push([node.from, node.to]);
-          if (CODE_BLOCK_NODES.has(name2)) {
+          if (name2 === "FencedCode" || name2 === "CodeBlock") {
             const last2 = state.doc.lineAt(node.to).number;
             for (let number2 = lineNumber; number2 <= last2; number2 += 1) codeBlockLines.add(number2);
+            return false;
           }
           if (name2 === "ListMark") {
             if (!revealed && /^[-*+]$/.test(state.sliceDoc(node.from, node.to))) {
@@ -25134,7 +25166,7 @@
       keymap.of([...defaultKeymap, ...historyKeymap]),
       markdown({ base: markdownLanguage }),
       EditorView.lineWrapping,
-      tableField(),
+      blockField(),
       livePreview(options.renderMath),
       EditorView.updateListener.of((update) => {
         if (!update.docChanged || quiet) return;
@@ -25528,9 +25560,15 @@
   color: var(--dsw-alias-label-secondary);
 }
 .bd-live .cm-codeblock {
+  margin: 4px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-1);
   font-family: var(--dsw-font-mono);
   font-size: 12.5px;
+  line-height: 1.6;
+  overflow: auto;
 }
 .bd-live .cm-bullet { color: var(--dsw-alias-label-secondary); }
 .bd-live .cm-table {

@@ -383,9 +383,15 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-label-secondary);
 }
 .bd-live .cm-codeblock {
+  margin: 4px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-layer-1);
   font-family: var(--dsw-font-mono);
   font-size: 12.5px;
+  line-height: 1.6;
+  overflow: auto;
 }
 .bd-live .cm-bullet { color: var(--dsw-alias-label-secondary); }
 .bd-live .cm-table {

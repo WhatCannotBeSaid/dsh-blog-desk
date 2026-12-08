@@ -50,8 +50,9 @@ on hover and pins when clicked; one button flips between **Live** (CodeMirror 6 
 Obsidian-style decorations: syntax marks are hidden and the text is styled, while the
 lines the cursor or selection touches show their raw source) and **Source** (plain
 text of the whole file). Live covers h1–h4, bold, italic, strikethrough, inline code,
-links, quotes, lists and pipe tables (rendered as a table block while the caret is
-outside it), and typesets `$…$` / `$$…$$` math through KaTeX loaded from
+links, quotes, lists, fenced code blocks and pipe tables (the last two render as one
+block while the caret is outside them), and typesets `$…$` / `$$…$$` math through
+KaTeX loaded from
 the CDN; without the CDN the TeX source stays visible. The file name is the source of
 truth: renaming the file rewrites `title`, and saving keeps the two equal. The
 panel covers the theme's whole front matter schema. Clicking the blog's name opens
