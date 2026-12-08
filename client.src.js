@@ -415,6 +415,9 @@ window.__ModuleLoader__.load({
   min-height: 0;
   background: transparent;
   color: inherit;
+  /* Prose follows the host's prose family (font plugins style [data-dss-prose]); the
+     probe in the panel reads it because no CSS variable exposes it. */
+  font-family: var(--bd-prose-font, var(--dsw-font-family, inherit));
   font-size: 15px;
 }
 .bd-live .cm-editor.cm-focused { outline: none; }
@@ -745,6 +748,25 @@ window.__ModuleLoader__.load({
       return katexPromise
     }
 
+    /**
+     * The host's prose family, read from a probe element the host styles the
+     * same way. Font plugins (dsh-fonttune) apply their conversation stack to
+     * `[data-dss-prose]` with `!important` and expose no CSS variable, so this
+     * is the only way to follow the configured font instead of guessing it.
+     */
+    function probeProseFont() {
+      if (typeof document === 'undefined' || !document.body) return ''
+      const probe = document.createElement('div')
+      probe.setAttribute('data-dss-prose', '')
+      probe.setAttribute('aria-hidden', 'true')
+      probe.style.cssText = 'position:absolute;left:-10000px;top:0;width:1px;height:1px;overflow:hidden'
+      probe.textContent = '字体'
+      document.body.appendChild(probe)
+      const family = getComputedStyle(probe).fontFamily || ''
+      probe.remove()
+      return family
+    }
+
     function Desk({ t, uiWorkspace }) {
       const [posts, setPosts] = useState([])
       const [siteRoot, setSiteRoot] = useState('')
@@ -785,6 +807,7 @@ window.__ModuleLoader__.load({
       // Non-null while the publish confirmation is open.
       const [pending, setPending] = useState(null)
       const editorRef = useRef(null)
+      const proseRef = useRef(null)
       const cmHostRef = useRef(null)
       const cmApi = useRef(null)
       const cmBody = useRef('')
@@ -871,6 +894,15 @@ window.__ModuleLoader__.load({
       }, [content, current, refresh, t])
 
       const save = useCallback(async (quiet) => doSave(quiet === true), [doSave])
+
+      // The prose family is read once per mount: a font plugin may change while
+      // the panel is closed, and reopening the panel picks the new stack up.
+      useEffect(() => {
+        const root = proseRef.current
+        if (!root) return
+        const family = probeProseFont()
+        if (family) root.style.setProperty('--bd-prose-font', family)
+      }, [])
 
       // Autosave: typing settles for a moment, then the draft lands on disk.
       // The two-second beat leaves room for a burst of keys; a locked write
@@ -1792,7 +1824,7 @@ window.__ModuleLoader__.load({
         )
       }
 
-      return h('div', { className: 'bd-root', onKeyDown }, ...children)
+      return h('div', { className: 'bd-root', onKeyDown, ref: proseRef }, ...children)
     }
 
     /** Navigation icon: a page with a pen stroke, in the host's current color. */
