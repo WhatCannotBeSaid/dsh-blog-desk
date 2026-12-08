@@ -120,7 +120,7 @@ export function apply(ctx, config) {
     {
       kind: 'exact',
       path: '/blog-desk/posts',
-      handler: (req, res) => run(res, () => listPosts(postsRoot)),
+      handler: (req, res) => run(res, () => listPosts(postsRoot, repoRoot)),
     },
     {
       kind: 'exact',
@@ -691,10 +691,27 @@ function stripAnsi(text) {
   return text.replace(/\u001B\[[0-9;]*m/g, '')
 }
 
-async function listPosts(postsRoot) {
+async function listPosts(postsRoot, repoRoot) {
   const posts = (await walk(postsRoot)).map((abs) => toRelative(postsRoot, abs))
   posts.sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
-  return { root: postsRoot, posts }
+  return { root: postsRoot, siteTitle: await readSiteTitle(repoRoot), posts }
+}
+
+/**
+ * The blog's display name, read from the theme config.
+ *
+ * The theme's `site.title` is the only stable source a plugin can read without
+ * running the site; an unreadable or renamed config degrades to the default
+ * label instead of failing the page.
+ */
+async function readSiteTitle(repoRoot) {
+  try {
+    const text = await fs.readFile(path.join(repoRoot, 'src', 'config.ts'), 'utf8')
+    const match = /site\s*:\s*\{[\s\S]*?title\s*:\s*['"`]([^'"`]+)['"`]/.exec(text)
+    return match ? match[1].trim() : ''
+  } catch {
+    return ''
+  }
 }
 
 async function walk(dir) {

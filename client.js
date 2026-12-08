@@ -582,6 +582,8 @@ window.__ModuleLoader__.load({
       // Models offered for the fill button; the key is `provider\u0001model`.
       const [modelRoutes, setModelRoutes] = useState(null)
       const [modelKeyValue, setModelKeyValue] = useState('')
+      // The blog's own name, read from the repository config.
+      const [siteTitle, setSiteTitle] = useState('')
       const editorRef = useRef(null)
       const logRef = useRef(null)
       const metaRef = useRef(null)
@@ -601,6 +603,7 @@ window.__ModuleLoader__.load({
         const data = await api(`${API}/posts`)
         setPosts(data.posts)
         setRoot(data.root)
+        if (data.siteTitle) setSiteTitle(data.siteTitle)
         return data.posts
       }, [])
 
@@ -916,7 +919,7 @@ window.__ModuleLoader__.load({
             },
             listOpen ? '⟨' : '⟩',
           ),
-          h('span', { className: 'bd-head__title' }, t('title')),
+          h('span', { className: 'bd-head__title' }, siteTitle || t('title')),
           h('span', { className: 'bd-head__root', title: root }, root),
           h('input', {
             className: 'bd-input',
