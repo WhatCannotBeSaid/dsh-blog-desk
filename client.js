@@ -175,6 +175,8 @@ window.__ModuleLoader__.load({
   font-size: 12px;
   outline: none;
 }
+/* The header's actions stay at the far right; the title never stretches. */
+.bd-head > .bd-input { margin-left: auto; }
 .bd-input:focus { border-color: var(--dsw-alias-brand-primary); }
 .bd-btn {
   height: 28px;
@@ -1053,7 +1055,6 @@ window.__ModuleLoader__.load({
           'div',
           { className: `bd-bar${status.tone ? ` bd-bar--${status.tone}` : ''}`, role: 'status' },
           h('span', null, statusText),
-          h('span', null, `${t('files')} · ${posts.length}`),
         ),
       )
 
