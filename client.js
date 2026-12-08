@@ -1053,6 +1053,11 @@ window.__ModuleLoader__.load({
           ),
           h(
             'button',
+            { className: 'bd-btn', disabled: busy || !current, onClick: remove },
+            t('delete'),
+          ),
+          h(
+            'button',
             {
               className: 'bd-btn',
               disabled: busy || !current || !dirty,
@@ -1068,11 +1073,6 @@ window.__ModuleLoader__.load({
               onClick: publish,
             },
             publishing ? t('publishing') : t('publish'),
-          ),
-          h(
-            'button',
-            { className: 'bd-btn', disabled: busy || !current, onClick: remove },
-            t('delete'),
           ),
         ),
       ]
