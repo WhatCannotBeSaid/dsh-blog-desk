@@ -1431,7 +1431,7 @@ window.__ModuleLoader__.load({
                     ? h(
                         'button',
                         { className: 'bd-btn bd-btn--danger', onClick: removeSelected },
-                        `${t('delete')} ${selected.length}`,
+                        t('delete'),
                       )
                     : null,
                 ),

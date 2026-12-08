@@ -26562,7 +26562,7 @@ ${next.map((item) => `  - ${bdString(item)}`).join("\n")}`);
                 selected.length > 0 ? h(
                   "button",
                   { className: "bd-btn bd-btn--danger", onClick: removeSelected },
-                  `${t2("delete")} ${selected.length}`
+                  t2("delete")
                 ) : null
               ),
               visiblePosts.length === 0 ? h("p", { className: "bd-empty" }, posts.length === 0 ? t2("empty") : t2("noMatch")) : visiblePosts.map(
