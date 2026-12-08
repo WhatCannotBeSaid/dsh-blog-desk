@@ -409,6 +409,14 @@ window.__ModuleLoader__.load({
   background: var(--dsw-alias-bg-layer-1);
   font-weight: 600;
 }
+.bd-live .cm-table code {
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2);
+  font-family: var(--dsw-font-mono);
+  font-size: 0.92em;
+}
+.bd-live .cm-table a { color: var(--dsw-alias-brand-primary); text-decoration: none; }
 .bd-live .cm-math { font-family: var(--dsw-font-mono); }
 .bd-live .cm-math-block { display: inline-block; width: 100%; margin: 2px 0; text-align: center; }
 .bd-live .cm-selectionBackground { background: var(--dsw-alias-bg-layer-2) !important; }

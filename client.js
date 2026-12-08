@@ -24918,6 +24918,55 @@
       return false;
     }
   };
+  var INLINE_PATTERN = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|\[[^\]]+\]\([^)\s]+\))/g;
+  function safeHref(url) {
+    return /^(?:https?:\/\/|mailto:|\/|#|\.{1,2}\/)/i.test(url) ? url : "#";
+  }
+  function parseInline(text) {
+    const tokens = [];
+    const source = String(text || "");
+    let last2 = 0;
+    for (const match of source.matchAll(INLINE_PATTERN)) {
+      if (match.index > last2) tokens.push({ type: "text", text: source.slice(last2, match.index) });
+      const raw = match[0];
+      if (raw.startsWith("`")) {
+        tokens.push({ type: "code", text: raw.slice(1, -1) });
+      } else if (raw.startsWith("**")) {
+        tokens.push({ type: "strong", text: raw.slice(2, -2) });
+      } else if (raw.startsWith("~~")) {
+        tokens.push({ type: "del", text: raw.slice(2, -2) });
+      } else if (raw.startsWith("*")) {
+        tokens.push({ type: "em", text: raw.slice(1, -1) });
+      } else {
+        const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(raw);
+        tokens.push({ type: "link", text: link[1], href: safeHref(link[2]) });
+      }
+      last2 = match.index + raw.length;
+    }
+    if (last2 < source.length) tokens.push({ type: "text", text: source.slice(last2) });
+    return tokens;
+  }
+  function fillCell(cell, text) {
+    for (const token of parseInline(text)) {
+      if (token.type === "text") {
+        cell.appendChild(document.createTextNode(token.text));
+        continue;
+      }
+      if (token.type === "link") {
+        const link = document.createElement("a");
+        link.href = token.href;
+        link.textContent = token.text;
+        link.target = "_blank";
+        link.rel = "noreferrer";
+        cell.appendChild(link);
+        continue;
+      }
+      const inline = document.createElement({ code: "code", strong: "strong", em: "em", del: "del" }[token.type]);
+      if (token.type === "code") inline.className = "cm-code";
+      inline.textContent = token.text;
+      cell.appendChild(inline);
+    }
+  }
   function parseTableRows(text) {
     const rows = text.split("\n").filter((line) => line.trim() !== "").map(
       (line) => line.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map((cell) => cell.trim())
@@ -24972,7 +25021,7 @@
         const tr = document.createElement("tr");
         for (const cell of header) {
           const th = document.createElement("th");
-          th.textContent = cell;
+          fillCell(th, cell);
           tr.appendChild(th);
         }
         thead.appendChild(tr);
@@ -24983,7 +25032,7 @@
         const tr = document.createElement("tr");
         for (const cell of row) {
           const td = document.createElement("td");
-          td.textContent = cell;
+          fillCell(td, cell);
           tr.appendChild(td);
         }
         tbody.appendChild(tr);
@@ -25586,6 +25635,14 @@
   background: var(--dsw-alias-bg-layer-1);
   font-weight: 600;
 }
+.bd-live .cm-table code {
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2);
+  font-family: var(--dsw-font-mono);
+  font-size: 0.92em;
+}
+.bd-live .cm-table a { color: var(--dsw-alias-brand-primary); text-decoration: none; }
 .bd-live .cm-math { font-family: var(--dsw-font-mono); }
 .bd-live .cm-math-block { display: inline-block; width: 100%; margin: 2px 0; text-align: center; }
 .bd-live .cm-selectionBackground { background: var(--dsw-alias-bg-layer-2) !important; }

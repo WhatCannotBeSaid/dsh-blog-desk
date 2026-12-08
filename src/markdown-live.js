@@ -90,6 +90,67 @@ class BulletWidget extends WidgetType {
   }
 }
 
+/** One line of table-cell Markdown: code, bold, italic, strike, or a link. */
+const INLINE_PATTERN = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|\[[^\]]+\]\([^)\s]+\))/g
+
+/** Only http(s), mail and relative targets become links. */
+function safeHref(url) {
+  return /^(?:https?:\/\/|mailto:|\/|#|\.{1,2}\/)/i.test(url) ? url : '#'
+}
+
+/**
+ * Cell text to inline tokens, so the table widget can build DOM nodes without
+ * ever assigning HTML. Nesting is single-level on purpose: a cell is one line.
+ * @returns tokens in document order: `{type: 'text'|'code'|'strong'|'em'|'del'|'link'}`.
+ */
+export function parseInline(text) {
+  const tokens = []
+  const source = String(text || '')
+  let last = 0
+  for (const match of source.matchAll(INLINE_PATTERN)) {
+    if (match.index > last) tokens.push({ type: 'text', text: source.slice(last, match.index) })
+    const raw = match[0]
+    if (raw.startsWith('`')) {
+      tokens.push({ type: 'code', text: raw.slice(1, -1) })
+    } else if (raw.startsWith('**')) {
+      tokens.push({ type: 'strong', text: raw.slice(2, -2) })
+    } else if (raw.startsWith('~~')) {
+      tokens.push({ type: 'del', text: raw.slice(2, -2) })
+    } else if (raw.startsWith('*')) {
+      tokens.push({ type: 'em', text: raw.slice(1, -1) })
+    } else {
+      const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(raw)
+      tokens.push({ type: 'link', text: link[1], href: safeHref(link[2]) })
+    }
+    last = match.index + raw.length
+  }
+  if (last < source.length) tokens.push({ type: 'text', text: source.slice(last) })
+  return tokens
+}
+
+/** Fill one table cell from its inline tokens. */
+function fillCell(cell, text) {
+  for (const token of parseInline(text)) {
+    if (token.type === 'text') {
+      cell.appendChild(document.createTextNode(token.text))
+      continue
+    }
+    if (token.type === 'link') {
+      const link = document.createElement('a')
+      link.href = token.href
+      link.textContent = token.text
+      link.target = '_blank'
+      link.rel = 'noreferrer'
+      cell.appendChild(link)
+      continue
+    }
+    const inline = document.createElement({ code: 'code', strong: 'strong', em: 'em', del: 'del' }[token.type])
+    if (token.type === 'code') inline.className = 'cm-code'
+    inline.textContent = token.text
+    cell.appendChild(inline)
+  }
+}
+
 /** Pipe table source to rows; the delimiter row only proves it is a table. */
 function parseTableRows(text) {
   const rows = text
@@ -166,7 +227,7 @@ class TableWidget extends WidgetType {
       const tr = document.createElement('tr')
       for (const cell of header) {
         const th = document.createElement('th')
-        th.textContent = cell
+        fillCell(th, cell)
         tr.appendChild(th)
       }
       thead.appendChild(tr)
@@ -177,7 +238,7 @@ class TableWidget extends WidgetType {
       const tr = document.createElement('tr')
       for (const cell of row) {
         const td = document.createElement('td')
-        td.textContent = cell
+        fillCell(td, cell)
         tr.appendChild(td)
       }
       tbody.appendChild(tr)

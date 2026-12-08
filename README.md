@@ -51,7 +51,8 @@ Obsidian-style decorations: syntax marks are hidden and the text is styled, whil
 lines the cursor or selection touches show their raw source) and **Source** (plain
 text of the whole file). Live covers h1–h4, bold, italic, strikethrough, inline code,
 links, quotes, lists, fenced code blocks and pipe tables (the last two render as one
-block while the caret is outside them), and typesets `$…$` / `$$…$$` math through
+block while the caret is outside them, and table cells carry inline emphasis, code
+and links), and typesets `$…$` / `$$…$$` math through
 KaTeX loaded from
 the CDN; without the CDN the TeX source stays visible. The file name is the source of
 truth: renaming the file rewrites `title`, and saving keeps the two equal. The

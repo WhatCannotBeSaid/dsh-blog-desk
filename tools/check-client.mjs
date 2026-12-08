@@ -259,7 +259,7 @@ if (typeof globalThis.document === 'undefined') {
 }
 const { EditorState } = await import('@codemirror/state')
 const { markdown, markdownLanguage } = await import('@codemirror/lang-markdown')
-const { collectLiveRanges, stateBlocksFor } = await import('../src/markdown-live.js')
+const { collectLiveRanges, stateBlocksFor, parseInline } = await import('../src/markdown-live.js')
 
 function rangesFor(text, active = []) {
   const state = EditorState.create({
@@ -315,6 +315,16 @@ const insideBlock = EditorState.create({
 const insideBlocks = stateBlocksFor(insideBlock)
 eq('selection reveals the table source', insideBlocks.some((block) => block.kind === 'table'), false)
 eq('other blocks still render', insideBlocks.some((block) => block.kind === 'code'), true)
+
+// Table cells carry inline Markdown too; the widget builds nodes from tokens.
+eq(
+  'cell tokens',
+  parseInline('**粗** 与 `code`').map((token) => token.type),
+  ['strong', 'text', 'code'],
+)
+eq('plain cell', parseInline('普通'), [{ type: 'text', text: '普通' }])
+eq('unsafe cell link', parseInline('[x](javascript:alert(1))')[0].href, '#')
+eq('safe cell link', parseInline('[x](https://a.b)')[0].href, 'https://a.b')
 
 const onCursor = rangesFor(liveDoc, [1])
 if (onCursor.some((item) => item.kind === 'hide' && item.from === 0)) {
