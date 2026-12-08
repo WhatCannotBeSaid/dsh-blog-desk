@@ -24867,21 +24867,58 @@
     ATXHeading1: Decoration.line({ class: "cm-h1" }),
     ATXHeading2: Decoration.line({ class: "cm-h2" }),
     ATXHeading3: Decoration.line({ class: "cm-h3" }),
-    ATXHeading4: Decoration.line({ class: "cm-h4" })
+    ATXHeading4: Decoration.line({ class: "cm-h4" }),
+    Blockquote: Decoration.line({ class: "cm-quote" }),
+    FencedCode: Decoration.line({ class: "cm-codeblock" }),
+    CodeBlock: Decoration.line({ class: "cm-codeblock" })
   };
-  var MARKS_TO_HIDE = /* @__PURE__ */ new Set([
-    "HeaderMark",
-    "EmphasisMark",
-    "CodeMark",
-    "QuoteMark",
-    "ListMark",
-    "LinkMark",
-    "URL"
-  ]);
+  var MARKS_TO_HIDE = /* @__PURE__ */ new Set(["HeaderMark", "EmphasisMark", "CodeMark", "QuoteMark", "LinkMark", "URL"]);
+  var CODE_BLOCK_NODES = /* @__PURE__ */ new Set(["FencedCode", "CodeBlock", "CodeText"]);
+  var BulletWidget = class extends WidgetType {
+    eq() {
+      return true;
+    }
+    toDOM() {
+      const node = document.createElement("span");
+      node.className = "cm-bullet";
+      node.textContent = "\u2022";
+      return node;
+    }
+    ignoreEvent() {
+      return true;
+    }
+  };
+  var MathWidget = class extends WidgetType {
+    constructor(text, display, renderMath) {
+      super();
+      this.text = text;
+      this.display = display;
+      this.renderMath = renderMath;
+    }
+    eq(other) {
+      return other.text === this.text && other.display === this.display;
+    }
+    toDOM() {
+      const node = document.createElement("span");
+      node.className = this.display ? "cm-math-block" : "cm-math";
+      node.textContent = this.text;
+      this.renderMath(node, this.text, this.display);
+      return node;
+    }
+    /** Clicks place the caret at the widget edge, revealing the source line. */
+    ignoreEvent() {
+      return false;
+    }
+  };
+  var INLINE_MATH = /\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g;
+  var BLOCK_MATH = /\$\$(?!\s)([^$\n]+?)(?<!\s)\$\$/g;
   function collectLiveRanges(state, visible, activeLines) {
     const ranges = [];
+    const codeBlockLines = /* @__PURE__ */ new Set();
+    const inlineCode = [];
     const push = (kind, from, to, extra) => {
-      if (to > from) ranges.push({ kind, from, to, ...extra });
+      if (kind !== "line" && to <= from) return;
+      ranges.push({ kind, from, to, ...extra });
     };
     const tree = syntaxTree(state);
     for (const window2 of visible) {
@@ -24891,7 +24928,27 @@
         enter: (node) => {
           const name2 = node.name;
           const lineStart = state.doc.lineAt(node.from).from;
-          const revealed = activeLines.has(state.doc.lineAt(node.from).number);
+          const lineNumber = state.doc.lineAt(node.from).number;
+          const revealed = activeLines.has(lineNumber);
+          if (name2 === "InlineCode") inlineCode.push([node.from, node.to]);
+          if (CODE_BLOCK_NODES.has(name2)) {
+            const last2 = state.doc.lineAt(node.to).number;
+            for (let number2 = lineNumber; number2 <= last2; number2 += 1) codeBlockLines.add(number2);
+          }
+          if (name2 === "ListMark") {
+            if (!revealed && /^[-*+]$/.test(state.sliceDoc(node.from, node.to))) {
+              push("bullet", node.from, node.to);
+            }
+            return;
+          }
+          if (name2 === "Blockquote") {
+            const last2 = state.doc.lineAt(node.to).number;
+            for (let number2 = lineNumber; number2 <= last2; number2 += 1) {
+              const line = state.doc.line(number2);
+              push("line", line.from, line.from, { name: "Blockquote" });
+            }
+            return;
+          }
           if (MARKS_TO_HIDE.has(name2)) {
             if (!revealed) push("hide", node.from, node.to);
             return;
@@ -24904,50 +24961,33 @@
         }
       });
     }
+    const insideInlineCode = (from, to) => inlineCode.some(([start, end]) => from < end && to > start);
     for (const window2 of visible) {
       const first = state.doc.lineAt(window2.from).number;
       const last2 = state.doc.lineAt(window2.to).number;
       for (let number2 = first; number2 <= last2; number2 += 1) {
-        if (activeLines.has(number2)) continue;
+        if (activeLines.has(number2) || codeBlockLines.has(number2)) continue;
         const line = state.doc.line(number2);
         if (!line.text.includes("$")) continue;
-        const blocks = [...line.text.matchAll(/\$\$([^$]+)\$\$/g)];
+        const blocks = [...line.text.matchAll(BLOCK_MATH)];
         const covered = blocks.map((match) => [match.index, match.index + match[0].length]);
         for (const match of blocks) {
           const from = line.from + match.index;
-          push("math", from, from + match[0].length, { text: match[1].trim(), display: true });
+          const to = from + match[0].length;
+          if (insideInlineCode(from, to)) continue;
+          push("math", from, to, { text: match[1].trim(), display: true });
         }
-        for (const match of line.text.matchAll(/(?<!\$)\$([^$\n]+)\$(?!\$)/g)) {
+        for (const match of line.text.matchAll(INLINE_MATH)) {
           if (covered.some(([start, end]) => match.index >= start && match.index < end)) continue;
           const from = line.from + match.index;
-          push("math", from, from + match[0].length, { text: match[1].trim(), display: false });
+          const to = from + match[0].length;
+          if (insideInlineCode(from, to)) continue;
+          push("math", from, to, { text: match[1].trim(), display: false });
         }
       }
     }
     return ranges;
   }
-  var MathWidget = class extends WidgetType {
-    constructor(text, display, renderMath) {
-      super();
-      this.text = text;
-      this.display = display;
-      this.renderMath = renderMath;
-    }
-    eq(other) {
-      return other.text === this.text && other.display === this.display;
-    }
-    toDOM() {
-      const node = document.createElement(this.display ? "div" : "span");
-      node.className = this.display ? "cm-math-block" : "cm-math";
-      node.textContent = this.text;
-      this.renderMath(node, this.text, this.display);
-      return node;
-    }
-    /** Clicks place the caret at the widget edge, revealing the source line. */
-    ignoreEvent() {
-      return false;
-    }
-  };
   function buildDecorations(view, renderMath) {
     const { state } = view;
     const activeLines = /* @__PURE__ */ new Set();
@@ -24960,6 +25000,8 @@
     for (const item of collectLiveRanges(state, view.visibleRanges, activeLines)) {
       if (item.kind === "hide") {
         ranges.push(HIDDEN.range(item.from, item.to));
+      } else if (item.kind === "bullet") {
+        ranges.push(Decoration.replace({ widget: new BulletWidget() }).range(item.from, item.to));
       } else if (item.kind === "mark") {
         ranges.push(MARKS[item.name].range(item.from, item.to));
       } else if (item.kind === "line") {
@@ -25380,8 +25422,19 @@
   font-family: var(--dsw-font-mono);
   font-size: 0.92em;
 }
+.bd-live .cm-quote {
+  padding-left: 10px;
+  border-left: 2px solid var(--dsw-alias-border-l1);
+  color: var(--dsw-alias-label-secondary);
+}
+.bd-live .cm-codeblock {
+  background: var(--dsw-alias-bg-layer-1);
+  font-family: var(--dsw-font-mono);
+  font-size: 12.5px;
+}
+.bd-live .cm-bullet { color: var(--dsw-alias-label-secondary); }
 .bd-live .cm-math { font-family: var(--dsw-font-mono); }
-.bd-live .cm-math-block { display: block; margin: 4px 0; text-align: center; }
+.bd-live .cm-math-block { display: inline-block; width: 100%; margin: 2px 0; text-align: center; }
 .bd-live .cm-selectionBackground { background: var(--dsw-alias-bg-layer-2) !important; }
 .bd-out {
   flex: 0 0 auto;

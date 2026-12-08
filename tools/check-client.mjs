@@ -261,22 +261,35 @@ const { EditorState } = await import('@codemirror/state')
 const { markdown, markdownLanguage } = await import('@codemirror/lang-markdown')
 const { collectLiveRanges } = await import('../src/markdown-live.js')
 
-const liveState = EditorState.create({
-  doc: '# 标题\n\n**加粗** 和 $x^2$\n',
-  extensions: [markdown({ base: markdownLanguage })],
-})
-const viewport = [{ from: 0, to: liveState.doc.length }]
-const all = collectLiveRanges(liveState, viewport, new Set())
-if (!all.some((item) => item.kind === 'hide' && item.from === 0 && item.to === 1)) {
-  throw new Error('heading mark not hidden')
+function rangesFor(text, active = []) {
+  const state = EditorState.create({
+    doc: text,
+    extensions: [markdown({ base: markdownLanguage })],
+  })
+  return collectLiveRanges(state, [{ from: 0, to: state.doc.length }], new Set(active))
 }
-if (!all.some((item) => item.kind === 'mark' && item.name === 'StrongEmphasis')) {
-  throw new Error('strong text not styled')
+
+const liveDoc = '# 标题\n\n**加粗** 和 `code` 与 $a^2$\n\n- 一\n\n> 引用\n\n$$x+y$$\n\n```\n$not math$\n```\n\n价格 $5 和 $10\n'
+const all = rangesFor(liveDoc)
+const finds = (kind, extra = {}) =>
+  all.some((item) => item.kind === kind && Object.entries(extra).every(([key, value]) => item[key] === value))
+
+if (!finds('line', { name: 'ATXHeading1' })) throw new Error('heading line style missing')
+if (!finds('hide', { from: 0, to: 1 })) throw new Error('heading mark not hidden')
+if (!finds('mark', { name: 'StrongEmphasis' })) throw new Error('strong text not styled')
+if (!finds('mark', { name: 'InlineCode' })) throw new Error('inline code not styled')
+if (!finds('bullet')) throw new Error('list bullet not condensed')
+if (!finds('line', { name: 'Blockquote' })) throw new Error('quote line style missing')
+if (!finds('math', { display: true, text: 'x+y' })) throw new Error('display math not captured')
+if (!finds('math', { display: false, text: 'a^2' })) throw new Error('inline math not captured')
+if (all.some((item) => item.kind === 'math' && item.text.includes('not math'))) {
+  throw new Error('math scanned inside a code fence')
 }
-if (!all.some((item) => item.kind === 'math' && item.text === 'x^2')) {
-  throw new Error('inline math not captured')
+if (all.some((item) => item.kind === 'math' && item.text.includes('5'))) {
+  throw new Error('currency read as a formula')
 }
-const onCursor = collectLiveRanges(liveState, viewport, new Set([1]))
+
+const onCursor = rangesFor(liveDoc, [1])
 if (onCursor.some((item) => item.kind === 'hide' && item.from === 0)) {
   throw new Error('cursor line still hid its own mark')
 }
