@@ -59,6 +59,8 @@ window.__ModuleLoader__.load({
         fieldToc: '目录',
         fieldDescription: '描述',
         fieldTags: '标签',
+        more: '更多',
+        less: '收起',
         fieldDraft: '草稿',
         liveView: '实时',
         sourceView: '源码',
@@ -111,6 +113,8 @@ window.__ModuleLoader__.load({
         fieldToc: 'Contents',
         fieldDescription: 'Description',
         fieldTags: 'Tags',
+        more: 'More',
+        less: 'Less',
         fieldDraft: 'Draft',
         liveView: 'Live',
         sourceView: 'Source',
@@ -318,9 +322,21 @@ window.__ModuleLoader__.load({
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 0 0 8px 8px;
   background: var(--dsw-alias-bg-overlay);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
 }
 .bd-form:not(.is-pinned) .bd-input { opacity: 0.65; }
+.bd-form__more {
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.bd-form__more:hover { color: var(--dsw-alias-brand-primary); }
 .bd-form__foot {
   grid-column: 1 / -1;
   display: flex;
@@ -795,6 +811,8 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = useState('')
       // Non-null while the publish confirmation is open.
       const [pending, setPending] = useState(null)
+      // Low-frequency front matter fields stay folded away.
+      const [showMore, setShowMore] = useState(false)
       const editorRef = useRef(null)
       const cmHostRef = useRef(null)
       const cmApi = useRef(null)
@@ -1481,18 +1499,14 @@ window.__ModuleLoader__.load({
                         h(
                           'label',
                           { className: 'bd-form__cell' },
-                          h('span', { className: 'bd-form__label' }, t('fieldUpdated')),
+                          h('span', { className: 'bd-form__label' }, t('fieldCategory')),
                           h('input', {
                             className: 'bd-input',
-                            type: 'date',
+                            list: 'bd-categories',
                             readOnly: !pinned,
-                            value: bdScalar(front, 'updated'),
-                            onChange: (event) => {
-                              const value = event.target.value
-                              if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-                                setField('updated', `updated: ${value}`)
-                              }
-                            },
+                            value: bdScalar(front, 'category'),
+                            onChange: (event) =>
+                              setField('category', `category: ${bdString(event.target.value)}`),
                           }),
                         ),
                         h(
@@ -1507,72 +1521,6 @@ window.__ModuleLoader__.load({
                             },
                           }),
                           h('span', { className: 'bd-form__label' }, t('fieldDraft')),
-                        ),
-                        h(
-                          'label',
-                          { className: 'bd-form__cell' },
-                          h('span', { className: 'bd-form__label' }, t('fieldCategory')),
-                          h('input', {
-                            className: 'bd-input',
-                            list: 'bd-categories',
-                            readOnly: !pinned,
-                            value: bdScalar(front, 'category'),
-                            onChange: (event) =>
-                              setField('category', `category: ${bdString(event.target.value)}`),
-                          }),
-                        ),
-                        h(
-                          'label',
-                          { className: 'bd-form__cell' },
-                          h('span', { className: 'bd-form__label' }, t('fieldLang')),
-                          h('input', {
-                            className: 'bd-input',
-                            readOnly: !pinned,
-                            value: bdScalar(front, 'lang'),
-                            onChange: (event) => setField('lang', `lang: ${bdString(event.target.value)}`),
-                          }),
-                        ),
-                        h(
-                          'label',
-                          { className: 'bd-form__cell' },
-                          h('span', { className: 'bd-form__label' }, t('fieldAbbrlink')),
-                          h('input', {
-                            className: 'bd-input',
-                            readOnly: !pinned,
-                            value: bdScalar(front, 'abbrlink'),
-                            onChange: (event) =>
-                              setField('abbrlink', `abbrlink: ${bdString(event.target.value)}`),
-                          }),
-                        ),
-                        h(
-                          'label',
-                          { className: 'bd-form__cell' },
-                          h('span', { className: 'bd-form__label' }, t('fieldPin')),
-                          h('input', {
-                            className: 'bd-input',
-                            type: 'number',
-                            min: 0,
-                            max: 99,
-                            readOnly: !pinned,
-                            value: bdScalar(front, 'pin'),
-                            onChange: (event) => {
-                              const value = event.target.value.trim()
-                              if (/^\d{1,2}$/.test(value)) setField('pin', `pin: ${Number(value)}`)
-                            },
-                          }),
-                        ),
-                        h(
-                          'label',
-                          { className: 'bd-form__cell bd-form__cell--draft' },
-                          h('input', {
-                            type: 'checkbox',
-                            checked: bdBool(front, 'toc'),
-                            onChange: (event) => {
-                              setPinned(true)
-                              setField('toc', event.target.checked ? 'toc: true' : 'toc: false')
-                            },
-                          }),
-                          h('span', { className: 'bd-form__label' }, t('fieldToc')),
                         ),
                         h(
                           'label',
@@ -1632,6 +1580,91 @@ window.__ModuleLoader__.load({
                             h('option', { key: category, value: category }),
                           ),
                         ),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'bd-form__more',
+                            'aria-expanded': showMore,
+                            onClick: () => setShowMore((value) => !value),
+                          },
+                          showMore ? t('less') : t('more'),
+                        ),
+                        showMore
+                          ? [
+                              h(
+                                'label',
+                                { key: 'updated', className: 'bd-form__cell' },
+                                h('span', { className: 'bd-form__label' }, t('fieldUpdated')),
+                                h('input', {
+                                  className: 'bd-input',
+                                  type: 'date',
+                                  readOnly: !pinned,
+                                  value: bdScalar(front, 'updated'),
+                                  onChange: (event) => {
+                                    const value = event.target.value
+                                    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                                      setField('updated', `updated: ${value}`)
+                                    }
+                                  },
+                                }),
+                              ),
+                              h(
+                                'label',
+                                { key: 'lang', className: 'bd-form__cell' },
+                                h('span', { className: 'bd-form__label' }, t('fieldLang')),
+                                h('input', {
+                                  className: 'bd-input',
+                                  readOnly: !pinned,
+                                  value: bdScalar(front, 'lang'),
+                                  onChange: (event) =>
+                                    setField('lang', `lang: ${bdString(event.target.value)}`),
+                                }),
+                              ),
+                              h(
+                                'label',
+                                { key: 'abbrlink', className: 'bd-form__cell' },
+                                h('span', { className: 'bd-form__label' }, t('fieldAbbrlink')),
+                                h('input', {
+                                  className: 'bd-input',
+                                  readOnly: !pinned,
+                                  value: bdScalar(front, 'abbrlink'),
+                                  onChange: (event) =>
+                                    setField('abbrlink', `abbrlink: ${bdString(event.target.value)}`),
+                                }),
+                              ),
+                              h(
+                                'label',
+                                { key: 'pin', className: 'bd-form__cell' },
+                                h('span', { className: 'bd-form__label' }, t('fieldPin')),
+                                h('input', {
+                                  className: 'bd-input',
+                                  type: 'number',
+                                  min: 0,
+                                  max: 99,
+                                  readOnly: !pinned,
+                                  value: bdScalar(front, 'pin'),
+                                  onChange: (event) => {
+                                    const value = event.target.value.trim()
+                                    if (/^\d{1,2}$/.test(value)) setField('pin', `pin: ${Number(value)}`)
+                                  },
+                                }),
+                              ),
+                              h(
+                                'label',
+                                { key: 'toc', className: 'bd-form__cell bd-form__cell--draft' },
+                                h('input', {
+                                  type: 'checkbox',
+                                  checked: bdBool(front, 'toc'),
+                                  onChange: (event) => {
+                                    setPinned(true)
+                                    setField('toc', event.target.checked ? 'toc: true' : 'toc: false')
+                                  },
+                                }),
+                                h('span', { className: 'bd-form__label' }, t('fieldToc')),
+                              ),
+                            ]
+                          : null,
                         h(
                           'div',
                           { className: 'bd-form__foot' },

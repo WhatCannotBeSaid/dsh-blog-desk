@@ -4,7 +4,7 @@
 
 在 DSH 里为 `C:\Blog`（Astro + Retypeset）提供写稿与发布面板：左栏导航区一个入口图标，点开主区域写作页，写完点发布即完成 check → commit → push。
 
-不是编辑器插件：不提供实时渲染预览，不做 Markdown 高亮以外的编辑能力。写作的排版效果以站点构建产物为准。
+不是主题预览器：写作页有「实时 / 源码」两形态，实时形态按 Markdown 语法做渲染（标题、列表、引用、表格、代码块、公式、行内标记），**不是站点 Retypeset 主题的真实样式**——排版以构建产物为准。
 
 ## 形态（已确认，勿再争议）
 
@@ -79,16 +79,34 @@ slots.inject("sidebar.panellist", () => slots.register({
 - 只补缺失字段，已有字段一律不动。
 - 验收：给一个无 front matter 的文件，填完后 `pnpm check-posts` 通过。
 
+### M4 AI 补全 front matter（已交付）
+
+- 面板一个「补全」按钮，走 DeepSeek（`ctx.llm.stream`，模型在面板里选，选择存 localStorage）。
+- 只补缺失字段，已有字段一律不动；`abbrlink` 永不自动填。
+- 验收：缺字段的文章点补全 → 补齐 → `pnpm check-posts` 通过。
+
+### M5 写作体验与发布安全（已交付）
+
+- 文件名即标题：改名会重写 `title`，保存时按文件名校准；标题不再单独编辑。
+- front matter 面板分主次：日期 / 分类 / 草稿 / 描述 / 标签常驻，更新日期 / 语言 / 固定链接 / 置顶 / 目录收进「更多」。
+- 删除进回收站（Windows `SendToRecycleBin`），删除与发布都要确认。
+- 保存自动落盘（800ms 防抖），`Ctrl+S` 仍可用。
+- 发布前先确认：列出 `git status` 里 posts 目录的待提交文件与最近 8 次提交，确认才跑 `publish-post`。
+- 列表按修改时间倒序、草稿徽标、按文件名过滤。
+- 验收：改一个标题 → 文件名与 `title` 一致；发布确认面板能看到待提交清单。
+
 ## 不做（避免范围膨胀）
 
-- 不接模型自动起标题（要就单开 M4，且走 DeepSeek，不换厂商）。
+- 不接模型起标题：标题取文件名，M4 只补 front matter 字段。
 - 不做实时真主题预览（UnoCSS + 字体子集要过构建，`astro dev` 下样式不可信）。
 - 不把对话搬进右栏，不改宿主区域顺序。
 - 不做图片上传、站内互链、abbrlink 解析（未提出）。
+- 不做发布回滚（Git 历史可手工处理）。
 
 ## 工程约定
 
-- `client.js` 改动后必须求值一次，规则同 `dsh-blackhole-radio-lab\AGENTS.md`「验证门」：vm 沙箱给 `window.__ModuleLoader__.load`，求值后 stub `require` 调 `factory`，确认返回 `inject` 与 `apply`。`node --check` 不算通过。
+- 源码在 `client.src.js` 与 `src/markdown-live.js`，产物为提交进仓库的 `client.js`（esbuild IIFE 打包，`react` 由宿主注入为 `require` 参数）。改源码后跑 `pnpm build`（`node tools/build-client.mjs`）。
+- 验证门：`pnpm check`（`node tools/check-client.mjs`）——打包、在 vm 里求值确认返回 `inject` 与 `apply`、用假 React 挂载页面、断言实时渲染规则与块级 widget。`node --check` 不算通过。
 - 命名、清单、`files` 字段、locale、图标按 `dsh-doc/references/host-plugin.md` 与技能 `plugin-write`；发布流程按技能 `plugin-release`。
 - git 身份用 `WhatCannotBeSaid` 与 `126911675+WhatCannotBeSaid@users.noreply.github.com`；仓库与文档不得出现私人邮箱、本机用户名、绝对路径以外的机器特征。
 - 未说推就不推。推到 GitHub 与 npm 时一次推齐，README 英先中后。

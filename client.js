@@ -25341,6 +25341,8 @@ ${indent}${next} ` };
           fieldToc: "\u76EE\u5F55",
           fieldDescription: "\u63CF\u8FF0",
           fieldTags: "\u6807\u7B7E",
+          more: "\u66F4\u591A",
+          less: "\u6536\u8D77",
           fieldDraft: "\u8349\u7A3F",
           liveView: "\u5B9E\u65F6",
           sourceView: "\u6E90\u7801",
@@ -25393,6 +25395,8 @@ ${indent}${next} ` };
           fieldToc: "Contents",
           fieldDescription: "Description",
           fieldTags: "Tags",
+          more: "More",
+          less: "Less",
           fieldDraft: "Draft",
           liveView: "Live",
           sourceView: "Source",
@@ -25599,9 +25603,21 @@ ${indent}${next} ` };
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 0 0 8px 8px;
   background: var(--dsw-alias-bg-overlay);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
 }
 .bd-form:not(.is-pinned) .bd-input { opacity: 0.65; }
+.bd-form__more {
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.bd-form__more:hover { color: var(--dsw-alias-brand-primary); }
 .bd-form__foot {
   grid-column: 1 / -1;
   display: flex;
@@ -26033,6 +26049,7 @@ ${body}`;
         const [categoriesUsed, setCategoriesUsed] = useState([]);
         const [query, setQuery] = useState("");
         const [pending, setPending] = useState(null);
+        const [showMore, setShowMore] = useState(false);
         const editorRef = useRef(null);
         const cmHostRef = useRef(null);
         const cmApi = useRef(null);
@@ -26632,18 +26649,13 @@ ${next.map((item) => `  - ${bdString(item)}`).join("\n")}`);
                   h(
                     "label",
                     { className: "bd-form__cell" },
-                    h("span", { className: "bd-form__label" }, t2("fieldUpdated")),
+                    h("span", { className: "bd-form__label" }, t2("fieldCategory")),
                     h("input", {
                       className: "bd-input",
-                      type: "date",
+                      list: "bd-categories",
                       readOnly: !pinned,
-                      value: bdScalar(front, "updated"),
-                      onChange: (event) => {
-                        const value = event.target.value;
-                        if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-                          setField("updated", `updated: ${value}`);
-                        }
-                      }
+                      value: bdScalar(front, "category"),
+                      onChange: (event) => setField("category", `category: ${bdString(event.target.value)}`)
                     })
                   ),
                   h(
@@ -26658,70 +26670,6 @@ ${next.map((item) => `  - ${bdString(item)}`).join("\n")}`);
                       }
                     }),
                     h("span", { className: "bd-form__label" }, t2("fieldDraft"))
-                  ),
-                  h(
-                    "label",
-                    { className: "bd-form__cell" },
-                    h("span", { className: "bd-form__label" }, t2("fieldCategory")),
-                    h("input", {
-                      className: "bd-input",
-                      list: "bd-categories",
-                      readOnly: !pinned,
-                      value: bdScalar(front, "category"),
-                      onChange: (event) => setField("category", `category: ${bdString(event.target.value)}`)
-                    })
-                  ),
-                  h(
-                    "label",
-                    { className: "bd-form__cell" },
-                    h("span", { className: "bd-form__label" }, t2("fieldLang")),
-                    h("input", {
-                      className: "bd-input",
-                      readOnly: !pinned,
-                      value: bdScalar(front, "lang"),
-                      onChange: (event) => setField("lang", `lang: ${bdString(event.target.value)}`)
-                    })
-                  ),
-                  h(
-                    "label",
-                    { className: "bd-form__cell" },
-                    h("span", { className: "bd-form__label" }, t2("fieldAbbrlink")),
-                    h("input", {
-                      className: "bd-input",
-                      readOnly: !pinned,
-                      value: bdScalar(front, "abbrlink"),
-                      onChange: (event) => setField("abbrlink", `abbrlink: ${bdString(event.target.value)}`)
-                    })
-                  ),
-                  h(
-                    "label",
-                    { className: "bd-form__cell" },
-                    h("span", { className: "bd-form__label" }, t2("fieldPin")),
-                    h("input", {
-                      className: "bd-input",
-                      type: "number",
-                      min: 0,
-                      max: 99,
-                      readOnly: !pinned,
-                      value: bdScalar(front, "pin"),
-                      onChange: (event) => {
-                        const value = event.target.value.trim();
-                        if (/^\d{1,2}$/.test(value)) setField("pin", `pin: ${Number(value)}`);
-                      }
-                    })
-                  ),
-                  h(
-                    "label",
-                    { className: "bd-form__cell bd-form__cell--draft" },
-                    h("input", {
-                      type: "checkbox",
-                      checked: bdBool(front, "toc"),
-                      onChange: (event) => {
-                        setPinned(true);
-                        setField("toc", event.target.checked ? "toc: true" : "toc: false");
-                      }
-                    }),
-                    h("span", { className: "bd-form__label" }, t2("fieldToc"))
                   ),
                   h(
                     "label",
@@ -26777,6 +26725,87 @@ ${next.map((tag) => `  - ${bdString(tag)}`).join("\n")}` : "tags: []"
                       (category) => h("option", { key: category, value: category })
                     )
                   ),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      className: "bd-form__more",
+                      "aria-expanded": showMore,
+                      onClick: () => setShowMore((value) => !value)
+                    },
+                    showMore ? t2("less") : t2("more")
+                  ),
+                  showMore ? [
+                    h(
+                      "label",
+                      { key: "updated", className: "bd-form__cell" },
+                      h("span", { className: "bd-form__label" }, t2("fieldUpdated")),
+                      h("input", {
+                        className: "bd-input",
+                        type: "date",
+                        readOnly: !pinned,
+                        value: bdScalar(front, "updated"),
+                        onChange: (event) => {
+                          const value = event.target.value;
+                          if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                            setField("updated", `updated: ${value}`);
+                          }
+                        }
+                      })
+                    ),
+                    h(
+                      "label",
+                      { key: "lang", className: "bd-form__cell" },
+                      h("span", { className: "bd-form__label" }, t2("fieldLang")),
+                      h("input", {
+                        className: "bd-input",
+                        readOnly: !pinned,
+                        value: bdScalar(front, "lang"),
+                        onChange: (event) => setField("lang", `lang: ${bdString(event.target.value)}`)
+                      })
+                    ),
+                    h(
+                      "label",
+                      { key: "abbrlink", className: "bd-form__cell" },
+                      h("span", { className: "bd-form__label" }, t2("fieldAbbrlink")),
+                      h("input", {
+                        className: "bd-input",
+                        readOnly: !pinned,
+                        value: bdScalar(front, "abbrlink"),
+                        onChange: (event) => setField("abbrlink", `abbrlink: ${bdString(event.target.value)}`)
+                      })
+                    ),
+                    h(
+                      "label",
+                      { key: "pin", className: "bd-form__cell" },
+                      h("span", { className: "bd-form__label" }, t2("fieldPin")),
+                      h("input", {
+                        className: "bd-input",
+                        type: "number",
+                        min: 0,
+                        max: 99,
+                        readOnly: !pinned,
+                        value: bdScalar(front, "pin"),
+                        onChange: (event) => {
+                          const value = event.target.value.trim();
+                          if (/^\d{1,2}$/.test(value)) setField("pin", `pin: ${Number(value)}`);
+                        }
+                      })
+                    ),
+                    h(
+                      "label",
+                      { key: "toc", className: "bd-form__cell bd-form__cell--draft" },
+                      h("input", {
+                        type: "checkbox",
+                        checked: bdBool(front, "toc"),
+                        onChange: (event) => {
+                          setPinned(true);
+                          setField("toc", event.target.checked ? "toc: true" : "toc: false");
+                        }
+                      }),
+                      h("span", { className: "bd-form__label" }, t2("fieldToc"))
+                    )
+                  ] : null,
                   h(
                     "div",
                     { className: "bd-form__foot" },
