@@ -87,7 +87,22 @@ export function apply(ctx, config) {
     },
   }
   const suggest = (input) => suggestWithModel(io, input)
-  const aiDeps = { suggest, route: io.route }
+  const aiDeps = {
+    suggest,
+    route: io.route,
+    providers: () => {
+      const llm = ctx.get('llm')
+      if (!llm || typeof llm.listProviders !== 'function') return []
+      try {
+        return (llm.listProviders() || [])
+          .map((item) => (typeof item === 'string' ? item : item.provider || item.name || ''))
+          .filter(Boolean)
+          .slice(0, 8)
+      } catch {
+        return []
+      }
+    },
+  }
 
   const routes = [
     {
@@ -255,7 +270,10 @@ async function handleFrontmatter(req, postsRoot, aiDeps) {
       // A model failure writes nothing extra: guessed prose would look like a
       // real summary, so the missing fields stay empty and the panel says why.
       const message = error && error.message ? error.message : String(error)
-      ai = { used: false, error: message, provider: route.provider || '', model: route.model || '' }
+      // Provider ids turn "it failed" into "this route is missing".
+      const available = typeof aiDeps.providers === 'function' ? aiDeps.providers() : []
+      const suffix = available.length > 0 ? `（可用路由：${available.join(', ')}）` : ''
+      ai = { used: false, error: `${message}${suffix}`, provider: route.provider || '', model: route.model || '' }
       console.error('[blog-desk] AI fill failed:', message)
     }
   }
@@ -303,9 +321,16 @@ async function suggestWithModel(io, input) {
       signal: controller.signal,
     }
     for await (const chunk of llm.stream(request)) {
-      if (chunk && chunk.type === 'text-delta') text += chunk.text || ''
-      else if (chunk && chunk.type === 'finish' && (chunk.kind === 'error' || chunk.kind === 'aborted')) {
-        failure = chunk.failure || { message: chunk.kind }
+      if (!chunk) continue
+      if (chunk.type === 'text-delta') {
+        text += chunk.text || ''
+      } else if (chunk.type === 'finish') {
+        // The adapter contract puts the reason inside the terminal chunk;
+        // accept a bare `kind` too so an adapter variant cannot hide a failure.
+        const end = chunk.reason && typeof chunk.reason === 'object' ? chunk.reason : chunk
+        if (end.kind === 'error' || end.kind === 'aborted') {
+          failure = end.failure || { message: String(end.kind) }
+        }
       }
     }
   } catch (error) {
@@ -316,7 +341,7 @@ async function suggestWithModel(io, input) {
 
   if (failure) throw new Error(failure.message || '模型调用失败')
   const idea = parseSuggestion(text)
-  if (!idea) throw new Error('模型没有返回可用的 JSON')
+  if (!idea) throw new Error(`模型没有返回可用的 JSON：${text.trim().slice(0, 80) || '（无内容）'}`)
   return idea
 }
 
