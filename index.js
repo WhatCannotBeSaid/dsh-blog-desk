@@ -313,8 +313,11 @@ async function handleFrontmatter(req, postsRoot, aiDeps) {
   let next = base.content
   const added = [...base.added]
   let ai = null
+  // `ai: false` writes only the by-rule fields: creating a post must not spend
+  // a model call or pre-empt the fields the writer still wants to choose.
+  const wantAi = payload.ai !== false
 
-  if (aiDeps && needsContentFields(next)) {
+  if (wantAi && aiDeps && needsContentFields(next)) {
     const route = picked || aiDeps.route() || {}
     try {
       const categories = await collectCategories(postsRoot)
