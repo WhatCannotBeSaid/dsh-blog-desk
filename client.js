@@ -42,6 +42,7 @@ window.__ModuleLoader__.load({
         fill: '补全 YAML',
         filled: '已补全',
         fillNothing: '没有需要补的字段',
+        aiFallback: 'AI 不可用，已按规则补全',
         fillStale: '内容刚改动过，请再点一次',
         fieldTitle: '标题',
         fieldPublished: '日期',
@@ -80,6 +81,7 @@ window.__ModuleLoader__.load({
         fill: 'Fill YAML',
         filled: 'Filled',
         fillNothing: 'Nothing to fill',
+        aiFallback: 'AI unavailable, filled by rules',
         fillStale: 'Content changed, try again',
         fieldTitle: 'Title',
         fieldPublished: 'Date',
@@ -181,6 +183,7 @@ window.__ModuleLoader__.load({
   font-size: 12px;
 }
 .bd-bar--error { color: var(--dsw-alias-state-error-primary); }
+.bd-bar--warn { color: var(--dsw-alias-state-warn-primary); }
 .bd-bar--ok { color: var(--dsw-alias-state-success-primary); }
 .bd-body { flex: 1 1 auto; min-height: 0; display: flex; }
 .bd-list {
@@ -665,9 +668,11 @@ window.__ModuleLoader__.load({
           setContent(data.content)
           setDirty(false)
           setPublishResult(null)
+          const filledText = data.added.length > 0 ? `${t('filled')} · ${data.added.join(', ')}` : t('fillNothing')
+          const aiError = data.ai && data.ai.error ? data.ai.error : ''
           setStatus({
-            tone: 'ok',
-            text: data.added.length > 0 ? `${t('filled')} · ${data.added.join(', ')}` : t('fillNothing'),
+            tone: aiError ? 'warn' : 'ok',
+            text: aiError ? `${filledText} · ${t('aiFallback')}: ${aiError}` : filledText,
           })
         } catch (error) {
           setStatus({ tone: 'error', text: error.message })

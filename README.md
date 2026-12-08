@@ -34,16 +34,18 @@ when `<repoRoot>/src/content/posts` does not exist.
 
 ## Scope
 
-Writing, filling and publishing files. **Fill YAML** adds the front-matter fields
-a post is missing and never rewrites the ones it has: `title` from the filename,
-`published` from today, `description` from the first paragraph
-(120 characters), `tags` from `#tag` in the body. The publish button runs the
-repository's own `check-posts` first and only then `publish-post`; a failure
-returns the full command output to the page. The front matter is a form that peeks
+Writing, filling and publishing files. **Fill** asks the configured model for the
+missing content fields — `category`, `description`, `tags` — and never touches a
+field that already has a value; `title` (from the filename) and `published`
+(today) are written by rule first, and rule-based prose is used when the model is
+unavailable. The model route defaults to the app's current default model; set
+`config.llm = { provider, model }` on the loader row to pin another one. The
+publish button runs the repository's own `check-posts` first and only then
+`publish-post`; a failure returns the full command output to the page. The front matter is a form that peeks
 on hover and pins when clicked; the source box shows the post body only, and a
 Form/Source switch still exposes the whole raw file. The file name is the source of
-truth: renaming the file rewrites `title`, and saving keeps the two equal. Fields:
-`published`, `category`, `description`, `tags`, `draft`. A list toggle folds the
+truth: renaming the file rewrites `title`, and saving keeps the two equal. The
+panel covers the theme's whole front matter schema. A list toggle folds the
 left column away. A `.pages.yml` is not consumed yet. Editing is plain text with
 monospace styling — no rendered preview, because a live preview of an UnoCSS theme
 is not trustworthy outside a real build.
@@ -51,10 +53,11 @@ is not trustworthy outside a real build.
 ## Boundaries
 
 The browser half never touches the filesystem. Five Host routes under `/blog-desk`
-do the work: list, read, write, fill and publish. Each file route resolves the
-requested path against `<repoRoot>/src/content/posts` and rejects anything that
-escapes it, and only `.md` files are listed or written. The publish route runs two
-fixed package scripts in the repository root — it accepts no command from the page.
+do the work: list (`posts`), read and write (`file`), fill (`frontmatter`), rename
+(`rename`) and publish (`publish`). Each file route resolves the requested path
+against `<repoRoot>/src/content/posts` and rejects anything that escapes it, and
+only `.md` files are listed or written. The publish route runs two fixed package
+scripts in the repository root — it accepts no command from the page.
 
 ## License
 
@@ -66,7 +69,7 @@ MIT.
 
 给 Astro 博客用的写作面板，装在 DeepSeek Harness 里。左栏导航区多一个图标，
 主区域多一页：列出 `<仓库根>/src/content/posts` 下的 Markdown 文章，点开即可编辑，
-`Ctrl+S` 保存，也能新建文件；「补全 YAML」补缺失的 front matter，「发布」负责校验、提交与推送，构建仍交给博客自己的流水线。
+`Ctrl+S` 保存，也能新建文件；「补全 YAML」让模型补齐缺失的内容字段（必填字段先按规则写），「发布」负责校验、提交与推送，构建仍交给博客自己的流水线。
 
 博客仓库位置是配置项，不是代码里的常量。
 
@@ -94,18 +97,19 @@ bundle patch 默认 `repoRoot: 'C:\Blog'`。要换仓库，改 `blog-desk` 这�
 
 ## 范围
 
-写、补、发。**补全 YAML** 只添加缺失字段，已有字段一律不动：`title` 取文件名，`published` 取当天，`description` 取首段前 120 字，`tags`
-收集正文里的 `#tag`。发布按钮先跑仓库自己的 `check-posts`，通过后才跑 `publish-post`；
-失败时把命令的完整输出贴回面板。
+写、补、发。**补全**会让当前模型补上缺失的内容字段（`category`、`description`、`tags`），
+已有值一律不动；`title`（取文件名）与 `published`（取当天）先按规则写好，
+模型不可用时描述和标签退回规则值。模型默认用应用当前的默认模型，可在 loader 行用
+`config.llm = { provider, model }` 指定别的路由。发布按钮先跑仓库自己的 `check-posts`，
+通过后才跑 `publish-post`；失败时把命令的完整输出贴回面板。
 front matter 收在悬停面板里，点一下固定；正文框只显示正文，右上角「表单 / 源码」可切到整份原文。
-文件名是唯一来源：改名会重写 `title`，保存时两者保持一致。字段为
-`published`、`category`、`description`、`tags`、`draft`。列表可折叠。
-暂不读取 `.pages.yml`。
+文件名是唯一来源：改名会重写 `title`，保存时两者保持一致。面板覆盖主题的全部 front matter 字段。
+列表可折叠。暂不读取 `.pages.yml`。
 编辑是等宽纯文本，没有实时渲染预览——UnoCSS 主题的实时预览在 `astro dev` 下不可信。
 
 ## 边界
 
-浏览器侧不碰文件系统。`/blog-desk` 下五条 Host 路由分别负责列出、读取、写入、补全、发布。
+浏览器侧不碰文件系统。`/blog-desk` 下五条 Host 路由分别负责列表、读取/写入、补全、改名、发布。
 文件路由都把请求路径解析到 `<仓库根>/src/content/posts` 内，越界一律拒绝，且只认 `.md`。
 发布路由只在仓库根跑两条固定的 package 脚本，不接受页面上传来的命令。
 

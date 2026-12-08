@@ -30,6 +30,16 @@ const MAX_OUTPUT_BYTES = 256 * 1024
 
 /** How much of the first paragraph becomes `description`. */
 const DESCRIPTION_CHARS = 120
+/** How much of the post body the model reads. */
+const AI_EXCERPT_CHARS = 4000
+/** One suggestion call may take this long. */
+const AI_TIMEOUT_MS = 60 * 1000
+const AI_SYSTEM_PROMPT = [
+  '你是中文博客编辑。只输出一个 JSON 对象，不要 Markdown 代码块，不要解释。',
+  '字段：category（一个 2～6 字的类别名，若能归入给出的候选分类就用候选分类原文）、',
+  'description（中文摘要，80～120 字，一段话）、tags（3～6 个短标签的字符串数组，不要带 #）。',
+  '只依据给出的正文概括，不要编造正文里没有的内容。',
+].join('')
 
 export function apply(ctx, config) {
   const webServer = ctx.get('webServer')
@@ -64,6 +74,22 @@ export function apply(ctx, config) {
     }
   }
 
+  // AI is optional: without the llm service or a usable default model the fill
+  // still writes the required fields and falls back to the rule-based prose.
+  const io = {
+    llm: () => ctx.get('llm'),
+    route: () => {
+      const configured = (config && config.llm) || {}
+      if (configured.provider && configured.model) {
+        return { provider: configured.provider, model: configured.model }
+      }
+      const model = ctx.get('agentDefaultModel')
+      const selection = model && typeof model.currentSelection === 'function' ? model.currentSelection() : null
+      return selection && selection.provider && selection.model ? selection : null
+    },
+  }
+  const suggest = (input) => suggestWithModel(io, input)
+
   const routes = [
     {
       kind: 'exact',
@@ -83,7 +109,7 @@ export function apply(ctx, config) {
     {
       kind: 'exact',
       path: '/blog-desk/frontmatter',
-      handler: (req, res) => run(res, () => handleFrontmatter(req, postsRoot)),
+      handler: (req, res) => run(res, () => handleFrontmatter(req, postsRoot, suggest)),
     },
     {
       kind: 'exact',
@@ -166,7 +192,7 @@ async function handlePublish(req, repoRoot) {
  * byte for byte; only absent keys are appended, so a hand-written file is never
  * restyled by the fill.
  */
-async function handleFrontmatter(req, postsRoot) {
+async function handleFrontmatter(req, postsRoot, suggest) {
   const method = String(req.method || 'GET').toUpperCase()
   if (method !== 'POST') throw httpError(405, '不支持的方法')
   assertSameOrigin(req)
@@ -191,9 +217,172 @@ async function handleFrontmatter(req, postsRoot) {
   }
 
   const stem = path.basename(abs, path.extname(abs))
-  const filled = fillFrontmatter(content, stem)
-  if (filled.added.length > 0) await fs.writeFile(abs, filled.content, 'utf8')
-  return { path: toRelative(postsRoot, abs), added: filled.added, content: filled.content }
+  const body = splitFrontmatter(content).body
+
+  // Required fields first, so a model failure never leaves a post unpublishable.
+  const base = fillFrontmatter(content, stem, { prose: false })
+  let next = base.content
+  const added = [...base.added]
+  let ai = null
+
+  if (suggest && needsContentFields(next)) {
+    try {
+      const categories = await collectCategories(postsRoot)
+      const idea = await suggest({
+        title: stem,
+        category: frontValue(next, 'category'),
+        body,
+        categories,
+      })
+      ai = { used: true, error: '' }
+      if (idea.category && !hasField(next, 'category')) {
+        next = setFrontmatterField(next, 'category', `category: ${yamlString(idea.category)}`)
+        added.push('category')
+      }
+      if (idea.description && !hasField(next, 'description')) {
+        next = setFrontmatterField(next, 'description', `description: ${yamlString(idea.description)}`)
+        added.push('description')
+      }
+      if (idea.tags.length > 0 && !hasField(next, 'tags')) {
+        next = setFrontmatterField(
+          next,
+          'tags',
+          `tags:\n${idea.tags.map((tag) => `  - ${yamlString(tag)}`).join('\n')}`,
+        )
+        added.push('tags')
+      }
+    } catch (error) {
+      ai = { used: false, error: error && error.message ? error.message : String(error) }
+    }
+  }
+
+  // Anything the model could not write still gets the rule-based value.
+  const fallback = fillFrontmatter(next, stem, { prose: true })
+  next = fallback.content
+  added.push(...fallback.added)
+
+  const uniq = [...new Set(added)]
+  if (next !== content) await fs.writeFile(abs, next, 'utf8')
+  return { path: toRelative(postsRoot, abs), added: uniq, content: next, ai }
+}
+
+/** Ask the configured model for a description and tags, and validate the reply. */
+async function suggestWithModel(io, input) {
+  const llm = io.llm()
+  if (!llm || typeof llm.stream !== 'function') throw new Error('模型服务不可用')
+  const route = io.route()
+  if (!route) throw new Error('没有可用的默认模型')
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS)
+  let text = ''
+  let failure = null
+  try {
+    const request = {
+      provider: route.provider,
+      model: route.model,
+      system: AI_SYSTEM_PROMPT,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: [
+                `标题：${input.title}`,
+                `现有分类：${input.categories.length > 0 ? input.categories.join('、') : '（无）'}`,
+                `当前分类：${input.category || '未填'}`,
+                '',
+                '正文：',
+                input.body.slice(0, AI_EXCERPT_CHARS),
+              ].join('\n'),
+            },
+          ],
+        },
+      ],
+      maxTokens: 400,
+      signal: controller.signal,
+    }
+    for await (const chunk of llm.stream(request)) {
+      if (chunk && chunk.type === 'text-delta') text += chunk.text || ''
+      else if (chunk && chunk.type === 'finish' && (chunk.kind === 'error' || chunk.kind === 'aborted')) {
+        failure = chunk.failure || { message: chunk.kind }
+      }
+    }
+  } catch (error) {
+    throw new Error(error && error.message ? error.message : String(error))
+  } finally {
+    clearTimeout(timer)
+  }
+
+  if (failure) throw new Error(failure.message || '模型调用失败')
+  const idea = parseSuggestion(text)
+  if (!idea) throw new Error('模型没有返回可用的 JSON')
+  return idea
+}
+
+/** Tolerate code fences and prose around a JSON object; reject anything else. */
+function parseSuggestion(text) {
+  const raw = String(text || '').trim()
+  const start = raw.indexOf('{')
+  const end = raw.lastIndexOf('}')
+  if (start === -1 || end <= start) return null
+  let value
+  try {
+    value = JSON.parse(raw.slice(start, end + 1))
+  } catch {
+    return null
+  }
+  if (!value || typeof value !== 'object') return null
+  const category = typeof value.category === 'string'
+    ? value.category.trim().replace(/["'#]/g, '').slice(0, 12)
+    : ''
+  const description = typeof value.description === 'string' ? value.description.trim().slice(0, 200) : ''
+  const tags = Array.isArray(value.tags)
+    ? [...new Set(
+        value.tags
+          .filter((tag) => typeof tag === 'string')
+          .map((tag) => tag.trim().replace(/^#+/, '').trim())
+          .filter(Boolean)
+          .slice(0, 8),
+      )]
+    : []
+  if (!category && !description && tags.length === 0) return null
+  return { category, description, tags }
+}
+
+/** Front matter helpers used by the AI merge. */
+function frontOf(content) {
+  return splitFrontmatter(content).front || ''
+}
+
+function hasField(content, key) {
+  return new RegExp(`^${key}[ \\t]*:`, 'm').test(frontOf(content))
+}
+
+function needsContentFields(content) {
+  return !hasField(content, 'category') || !hasField(content, 'description') || !hasField(content, 'tags')
+}
+
+/** Categories already used by posts, so the model can reuse one instead of inventing. */
+async function collectCategories(postsRoot) {
+  const seen = new Set()
+  for (const abs of await walk(postsRoot)) {
+    let text = ''
+    try {
+      text = await fs.readFile(abs, 'utf8')
+    } catch {
+      continue
+    }
+    const value = frontValue(text, 'category')
+    if (value) seen.add(value)
+  }
+  return [...seen].slice(0, 20)
+}
+
+function frontValue(content, key) {
+  const match = new RegExp(`^${key}[ \\t]*:[ \\t]*(.*)$`, 'm').exec(frontOf(content))
+  return match ? match[1].trim().replace(/^["']|["']$/g, '') : ''
 }
 
 /**
@@ -272,7 +461,8 @@ function setFrontmatterField(content, key, yaml) {
  * `description` from the first paragraph, `tags` from `#tag` in the body.
  * A field that is already there is never touched.
  */
-function fillFrontmatter(content, stem) {
+function fillFrontmatter(content, stem, options = {}) {
+  const prose = options.prose !== false
   const { front, body, bom } = splitFrontmatter(content)
   const present = new Set()
   for (const line of front ? front.split(/\r?\n/) : []) {
@@ -290,14 +480,14 @@ function fillFrontmatter(content, stem) {
     additions.push(`published: ${localDate(new Date())}`)
     added.push('published')
   }
-  if (!present.has('description')) {
+  if (prose && !present.has('description')) {
     const description = firstParagraph(body)
     if (description) {
       additions.push(`description: ${yamlString(description)}`)
       added.push('description')
     }
   }
-  if (!present.has('tags')) {
+  if (prose && !present.has('tags')) {
     const tags = bodyTags(body)
     if (tags.length > 0) {
       additions.push(`tags:\n${tags.map((tag) => `  - ${yamlString(tag)}`).join('\n')}`)

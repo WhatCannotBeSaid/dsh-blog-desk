@@ -11,3 +11,8 @@
       name: dsh-blog-desk
       config:
         repoRoot: 'C:\Blog'
+        # Optional: pin the model used by the fill button. Without it the app's
+        # current default model is used.
+        # llm:
+        #   provider: deepseek
+        #   model: deepseek-chat
