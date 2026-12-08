@@ -450,6 +450,43 @@ function buildDecorations(view, renderMath) {
   return Decoration.set(ranges, true)
 }
 
+/**
+ * What Enter should insert to continue the current list item or quote.
+ * An empty item ends the construct instead of growing it.
+ * @returns `{insert}` for a continuation, `{replace: ''}` to end, or null.
+ */
+export function continuationFor(lineText, caret) {
+  const before = String(lineText).slice(0, Math.max(0, caret))
+  const match = /^(\s*)([-*+]|\d+[.)]|>)\s+/.exec(before)
+  if (!match) return null
+  const indent = match[1]
+  const marker = match[2]
+  if (before === `${indent}${marker} `) return { replace: '' }
+  let next = marker
+  if (/^\d/.test(marker)) next = `${parseInt(marker, 10) + 1}${marker.slice(-1)}`
+  return { insert: `\n${indent}${next} ` }
+}
+
+/** Enter in a list or quote continues its marker. */
+function continueMarkup(target) {
+  const { state, dispatch } = target
+  const range = state.selection.main
+  if (!range.empty) return false
+  // A dash inside a fence is code, not a list.
+  for (let node = syntaxTree(state).resolveInner(range.from); node; node = node.parent) {
+    if (node.name === 'FencedCode' || node.name === 'CodeBlock' || node.name === 'CodeText') return false
+  }
+  const line = state.doc.lineAt(range.from)
+  const plan = continuationFor(line.text, range.from - line.from)
+  if (!plan) return false
+  if (plan.replace !== undefined) {
+    dispatch(state.update({ changes: { from: line.from, to: range.from, insert: plan.replace } }))
+  } else {
+    dispatch(state.update({ changes: { from: range.from, insert: plan.insert } }))
+  }
+  return true
+}
+
 /** The live-preview extension; `renderMath` renders one formula into a node. */
 function livePreview(renderMath) {
   return ViewPlugin.fromClass(
@@ -479,7 +516,11 @@ export function createMarkdownEditor(parent, options) {
   let quiet = false
   const extensions = [
     history(),
-    keymap.of([...defaultKeymap, ...historyKeymap]),
+    keymap.of([
+      { key: 'Enter', run: continueMarkup },
+      ...defaultKeymap,
+      ...historyKeymap,
+    ]),
     markdown({ base: markdownLanguage }),
     EditorView.lineWrapping,
     blockField(),

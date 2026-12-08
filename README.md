@@ -45,7 +45,12 @@ the panel; the choice is remembered per browser and validated by the Host. Set
 publish button runs the repository's own `check-posts` first and only then
 `publish-post`; a failure returns the full command output to the page. Deleting a
 post sends the file to the Windows recycle bin after a confirmation, so an
-accidental click stays recoverable. The front matter is a form that peeks
+accidental click stays recoverable. The list sorts by modification time, marks
+drafts, filters by name and supports deleting several posts at once. Publishing opens
+a confirmation that lists the pending files and recent commits before the commit and
+push. Tags offer one-click chips and categories a datalist, both built from values
+already used in the blog; the header counts characters, Enter continues lists, and a
+post that already carries `updated` keeps that date current on save. The front matter is a form that peeks
 on hover and pins when clicked; one button flips between **Live** (CodeMirror 6 with
 Obsidian-style decorations: syntax marks are hidden and the text is styled, while the
 lines the cursor or selection touches show their raw source) and **Source** (plain
@@ -73,10 +78,10 @@ mounts the page against a stub React, and asserts the decoration rules.
 
 ## Boundaries
 
-The browser half never touches the filesystem. Eight Host routes under `/blog-desk`
+The browser half never touches the filesystem. Ten Host routes under `/blog-desk`
 do the work: list (`posts`), read and write (`file`), fill (`frontmatter`), rename
-(`rename`), delete (`delete`), publish (`publish`), model choices (`models`) and the
-blog root (`root`). Each file route resolves the requested path
+(`rename`), delete (`delete`), publish (`publish`), the pending queue (`pending`),
+publish history (`history`), model choices (`models`) and the blog root (`root`). Each file route resolves the requested path
 against `<repoRoot>/src/content/posts` and rejects anything that escapes it, and
 only `.md` files are listed or written. The publish route runs two fixed package
 scripts in the repository root — it accepts no command from the page.
@@ -125,6 +130,8 @@ bundle patch 默认 `repoRoot: 'C:\Blog'`。要换仓库，改 `blog-desk` 这�
 模型默认用应用当前的默认模型，面板里可以另选，选择记在浏览器；服务端会先校验再调用。
 `config.llm = { provider, model }` 仍可作为兜底路由。发布按钮先跑仓库自己的 `check-posts`，
 通过后才跑 `publish-post`；失败时把命令的完整输出贴回面板。删除文章会先确认，再移入 Windows 回收站，误点可恢复。
+列表按修改时间排序、标出草稿、可按文件名过滤，并支持多选删除。发布前先弹确认，列出待提交文件与最近提交，再执行 commit 与 push。
+标签提供现有标签的一键追加，分类带候选列表（都来自博客里已用的值）；顶栏显示字数，回车自动续列，已带 `updated` 的文章保存时会把该日期更新为当天。
 front matter 收在悬停面板里，点一下固定；一个按钮在「实时 / 源码」间切换：实时是 CodeMirror 6 的 Obsidian 式装饰（语法标记隐藏、文字带样式，光标或选区所在行露出原文），源码是整份纯文本。实时覆盖 h1–h4、加粗、斜体、删除线、行内代码、链接、引用、列表与管道表格（光标不在表内时渲染成表格块），`$…$`、`$$…$$` 公式经 CDN 的 KaTeX 排版（取不到就显示 TeX 原文）。
 文件名是唯一来源：改名会重写 `title`，保存时两者保持一致。面板覆盖主题的全部 front matter 字段。
 点站点名会打开原生目录选择器（桌面走 Electron，Web 走宿主选择器），选中的根目录先校验
@@ -140,7 +147,7 @@ CodeMirror 与语言包全部内联。`pnpm check` 会先重建再跑验证门�
 
 ## 边界
 
-浏览器侧不碰文件系统。`/blog-desk` 下八条 Host 路由分别负责列表、读取/写入、补全、改名、删除、发布、模型清单与博客根。
+浏览器侧不碰文件系统。`/blog-desk` 下十条 Host 路由分别负责列表、读取/写入、补全、改名、删除、发布、待发布队列、发布历史、模型清单与博客根。
 文件路由都把请求路径解析到 `<仓库根>/src/content/posts` 内，越界一律拒绝，且只认 `.md`。
 发布路由只在仓库根跑两条固定的 package 脚本，不接受页面上传来的命令。
 

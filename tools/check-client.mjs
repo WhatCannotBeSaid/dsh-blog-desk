@@ -95,9 +95,9 @@ const fakeCtx = {
 // Hook values in call order: posts, root, current, content, dirty, busy,
 // status, newName, publishing, publishResult, tagText, view, nameText,
 // hovering, pinned, listOpen, modelRoutes, modelKeyValue, siteTitle, rootEdit,
-// activeRow.
+// tagsUsed, categoriesUsed, query, selected, pending.
 const preset = [
-  ['测试.md'],
+  [{ path: '测试.md', name: '测试', draft: false, modified: 1 }],
   'C:\\Blog\\src\\content\\posts',
   '测试.md',
   '---\ntitle: 测试\npublished: 2026-12-07\ncategory: 测试\n---\n\n# 测试\n',
@@ -117,6 +117,10 @@ const preset = [
   '',
   '不系舟',
   null,
+  [],
+  [],
+  '',
+  [],
   null,
 ]
 let presetIndex = 0
@@ -259,7 +263,7 @@ if (typeof globalThis.document === 'undefined') {
 }
 const { EditorState } = await import('@codemirror/state')
 const { markdown, markdownLanguage } = await import('@codemirror/lang-markdown')
-const { collectLiveRanges, stateBlocksFor, parseInline } = await import('../src/markdown-live.js')
+const { collectLiveRanges, stateBlocksFor, parseInline, continuationFor } = await import('../src/markdown-live.js')
 
 function rangesFor(text, active = []) {
   const state = EditorState.create({
@@ -325,6 +329,13 @@ eq(
 eq('plain cell', parseInline('普通'), [{ type: 'text', text: '普通' }])
 eq('unsafe cell link', parseInline('[x](javascript:alert(1))')[0].href, '#')
 eq('safe cell link', parseInline('[x](https://a.b)')[0].href, 'https://a.b')
+
+// Enter keeps a list or quote going, and an empty item ends it.
+eq('bullet continues', continuationFor('  - 一', 5), { insert: '\n  - ' })
+eq('ordered increments', continuationFor('1. 一', 4), { insert: '\n2. ' })
+eq('quote continues', continuationFor('> 引用', 3), { insert: '\n> ' })
+eq('empty item ends the list', continuationFor('- ', 2), { replace: '' })
+eq('plain line untouched', continuationFor('正文', 1), null)
 
 const onCursor = rangesFor(liveDoc, [1])
 if (onCursor.some((item) => item.kind === 'hide' && item.from === 0)) {

@@ -196,6 +196,16 @@ export function apply(ctx, config) {
     },
     {
       kind: 'exact',
+      path: '/blog-desk/pending',
+      handler: (req, res) => run(res, () => handlePending(current.root)),
+    },
+    {
+      kind: 'exact',
+      path: '/blog-desk/history',
+      handler: (req, res) => run(res, () => handleHistory(current.root)),
+    },
+    {
+      kind: 'exact',
       path: '/blog-desk/models',
       handler: (req, res) => run(res, () => modelChoices(ctx.get('llm'), io.route())),
     },
@@ -800,10 +810,113 @@ function stripAnsi(text) {
   return text.replace(/\u001B\[[0-9;]*m/g, '')
 }
 
+/**
+ * List every post with the metadata the sidebar shows: the file name (the
+ * title), whether it is a draft, and when it last changed. Tags and categories
+ * are aggregated here so the panel can suggest values already in use.
+ */
 async function listPosts(postsRoot, repoRoot) {
-  const posts = (await walk(postsRoot)).map((abs) => toRelative(postsRoot, abs))
-  posts.sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
-  return { root: postsRoot, siteRoot: repoRoot, siteTitle: await readSiteTitle(repoRoot), posts }
+  const files = await walk(postsRoot)
+  const posts = []
+  const tags = new Set()
+  const categories = new Set()
+  for (const abs of files) {
+    const rel = toRelative(postsRoot, abs)
+    let text = ''
+    let modified = 0
+    try {
+      ;[text, modified] = await Promise.all([
+        fs.readFile(abs, 'utf8'),
+        fs.stat(abs).then((stat) => stat.mtimeMs),
+      ])
+    } catch {
+      continue
+    }
+    const draft = frontValue(text, 'draft').toLowerCase() === 'true'
+    const category = frontValue(text, 'category')
+    if (category) categories.add(category)
+    for (const tag of frontList(text, 'tags')) tags.add(tag)
+    posts.push({ path: rel, name: rel.replace(/\.md$/i, ''), draft, modified })
+  }
+  posts.sort((a, b) => b.modified - a.modified || a.name.localeCompare(b.name, 'zh-Hans-CN'))
+  return {
+    root: postsRoot,
+    siteRoot: repoRoot,
+    siteTitle: await readSiteTitle(repoRoot),
+    posts,
+    tags: [...tags].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN')),
+    categories: [...categories].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN')),
+  }
+}
+
+/** The YAML list under `key` in a post's front matter, inline or block form. */
+function frontList(content, key) {
+  const front = frontOf(content)
+  const lines = front ? front.split(/\r?\n/) : []
+  const start = lines.findIndex((line) => new RegExp(`^${key}[ \\t]*:`).test(line))
+  if (start === -1) return []
+  const inline = /^[^:]+:[ \t]*\[(.*)\][ \t]*$/.exec(lines[start])
+  if (inline) {
+    return inline[1]
+      .split(',')
+      .map((item) => item.trim().replace(/^["']|["']$/g, ''))
+      .filter(Boolean)
+  }
+  const out = []
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const item = /^[ \t]*-[ \t]+(.*)$/.exec(lines[index])
+    if (!item) break
+    out.push(item[1].trim().replace(/^["']|["']$/g, ''))
+  }
+  return out.filter(Boolean)
+}
+
+/** Run a git command in the repository and return its stdout. */
+function runGit(args, cwd) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', args, { cwd, windowsHide: true })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (chunk) => {
+      stdout += String(chunk)
+    })
+    child.stderr.on('data', (chunk) => {
+      stderr += String(chunk)
+    })
+    child.on('error', reject)
+    child.on('close', (code) => {
+      if (code === 0) resolve(stdout)
+      else reject(httpError(500, `git ${args.join(' ')} 失败：${stderr.trim() || `退出码 ${code}`}`))
+    })
+  })
+}
+
+/** Posts whose working-tree state differs from HEAD: what a publish would carry. */
+async function handlePending(repoRoot) {
+  const output = await runGit(['status', '--porcelain', '--', 'src/content/posts'], repoRoot)
+  const changed = output
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter((line) => line.length > 3)
+    .map((line) => ({ status: line.slice(0, 2).trim() || '?', path: line.slice(3).trim() }))
+  return { changed }
+}
+
+/** The last commits that touched posts, newest first. */
+async function handleHistory(repoRoot) {
+  const output = await runGit(
+    ['log', '--oneline', '-8', '--', 'src/content/posts'],
+    repoRoot,
+  )
+  const commits = output
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const space = line.indexOf(' ')
+      return { sha: space === -1 ? line : line.slice(0, space), subject: space === -1 ? '' : line.slice(space + 1) }
+    })
+  return { commits }
 }
 
 /**

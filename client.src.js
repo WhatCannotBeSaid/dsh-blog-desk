@@ -66,6 +66,16 @@ window.__ModuleLoader__.load({
         modelDefault: '默认模型',
         chooseRoot: '选择博客根目录',
         rootChanged: '已切换博客根目录',
+        chars: '字',
+        filterPlaceholder: '搜索文章',
+        noMatch: '没有匹配的文章',
+        draftBadge: '草稿',
+        confirmDeleteMany: '把这些文章移入回收站？',
+        pendingTitle: '即将发布',
+        pendingEmpty: '文章目录没有待提交的改动',
+        confirmPublish: '确认发布',
+        cancel: '取消',
+        historyTitle: '最近提交',
         fileName: '文件名',
         renamed: '已重命名',
         close: '关闭',
@@ -109,6 +119,16 @@ window.__ModuleLoader__.load({
         modelDefault: 'Default model',
         chooseRoot: 'Choose the blog root',
         rootChanged: 'Blog root changed',
+        chars: 'chars',
+        filterPlaceholder: 'Search posts',
+        noMatch: 'No matching posts',
+        draftBadge: 'Draft',
+        confirmDeleteMany: 'Move these posts to the recycle bin?',
+        pendingTitle: 'About to publish',
+        pendingEmpty: 'Nothing pending under posts',
+        confirmPublish: 'Publish',
+        cancel: 'Cancel',
+        historyTitle: 'Recent commits',
         fileName: 'File name',
         renamed: 'Renamed',
         close: 'Close',
@@ -238,6 +258,55 @@ window.__ModuleLoader__.load({
 }
 .bd-file:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
 .bd-file.is-active { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+.bd-list__tools {
+  display: flex;
+  gap: 6px;
+  padding: 2px 2px 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  margin-bottom: 6px;
+}
+.bd-input--filter { width: 100%; height: 26px; font-size: 12px; }
+.bd-item { display: flex; align-items: center; gap: 4px; padding-left: 2px; }
+.bd-item .bd-file { flex: 1 1 auto; display: flex; align-items: center; gap: 6px; text-align: left; }
+.bd-item.is-active .bd-file { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+.bd-item__check { flex: 0 0 auto; margin: 0; }
+.bd-draft {
+  padding: 0 5px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 10px;
+}
+.bd-head__count { flex: 0 0 auto; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.bd-btn--danger { color: var(--dsw-alias-state-error-primary); }
+.bd-btn--primary { color: var(--dsw-alias-brand-primary); font-weight: 600; }
+.bd-out__actions { display: flex; justify-content: flex-end; gap: 8px; padding: 6px 12px 8px; }
+.bd-out__history {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 12px 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+.bd-out__history-title { flex: 0 0 100%; }
+.bd-out__commit {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+.bd-form__chips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.bd-chip {
+  padding: 1px 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.bd-chip:hover { border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-brand-primary); }
 .bd-empty { margin: 10px 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .bd-editor-wrap { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .bd-meta { position: relative; flex: 0 0 auto; }
@@ -706,6 +775,14 @@ window.__ModuleLoader__.load({
       const [siteTitle, setSiteTitle] = useState('')
       // Non-null while a root path is typed by hand (native picker unavailable).
       const [rootEdit, setRootEdit] = useState(null)
+      // Values already used across the blog, offered as suggestions.
+      const [tagsUsed, setTagsUsed] = useState([])
+      const [categoriesUsed, setCategoriesUsed] = useState([])
+      // List controls: a name filter and the paths ticked for deletion.
+      const [query, setQuery] = useState('')
+      const [selected, setSelected] = useState([])
+      // Non-null while the publish confirmation is open.
+      const [pending, setPending] = useState(null)
       const editorRef = useRef(null)
       const cmHostRef = useRef(null)
       const cmApi = useRef(null)
@@ -727,6 +804,8 @@ window.__ModuleLoader__.load({
       const refresh = useCallback(async () => {
         const data = await api(`${API}/posts`)
         setPosts(data.posts)
+        setTagsUsed(data.tags || [])
+        setCategoriesUsed(data.categories || [])
         setSiteRoot(data.siteRoot || '')
         if (data.siteTitle) setSiteTitle(data.siteTitle)
         return data.posts
@@ -760,7 +839,12 @@ window.__ModuleLoader__.load({
         if (!current || lockRef.current) return false
         lockRef.current = true
         // The title is derived from the file name: saving keeps the two equal.
-        const submitted = bdWriteField(content, 'title', `title: ${bdString(baseName(current))}`)
+        const titled = bdWriteField(content, 'title', `title: ${bdString(baseName(current))}`)
+        // Posts that already track `updated` get today's date on every save;
+        // posts that never had the field are left alone rather than rewritten.
+        const submitted = /^updated[ \t]*:/m.test(bdSplit(titled).front || '')
+          ? bdWriteField(titled, 'updated', `updated: ${new Date().toISOString().slice(0, 10)}`)
+          : titled
         try {
           // The quiet path (autosave) must not touch `busy`: that flag makes the
           // textarea read-only, so a short save would swallow keystrokes.
@@ -962,11 +1046,8 @@ window.__ModuleLoader__.load({
         setRootEdit(siteRoot)
       }
 
-      const publish = useCallback(async () => {
-        if (!current || publishing || lockRef.current) return
-        // Publish what is on screen: save first, and stop when that fails.
-        if (dirty && !(await save())) return
-        if (lockRef.current) return
+      const runPublish = useCallback(async () => {
+        if (publishing || lockRef.current) return
         lockRef.current = true
         setPublishing(true)
         setPublishResult(null)
@@ -988,7 +1069,54 @@ window.__ModuleLoader__.load({
           lockRef.current = false
           setPublishing(false)
         }
+      }, [publishing, t])
+
+      /** Publishing starts by showing what the commit would carry. */
+      const openPublish = useCallback(async () => {
+        if (!current || publishing || lockRef.current) return
+        // Publish what is on screen: save first, and stop when that fails.
+        if (dirty && !(await save())) return
+        try {
+          setBusy(true)
+          const [queue, history] = await Promise.all([
+            api(`${API}/pending`),
+            api(`${API}/history`),
+          ])
+          setPending({ changed: queue.changed || [], commits: history.commits || [] })
+        } catch (error) {
+          setStatus({ tone: 'error', text: error.message })
+        } finally {
+          setBusy(false)
+        }
       }, [current, dirty, publishing, save, t])
+
+      /** Delete every ticked row after one confirmation. */
+      const removeSelected = useCallback(async () => {
+        if (selected.length === 0 || busy) return
+        if (!window.confirm(`${t('confirmDeleteMany')}（${selected.length}）`)) return
+        try {
+          setBusy(true)
+          for (const rel of selected) {
+            await api(`${API}/delete`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ path: rel }),
+            })
+          }
+          if (selected.includes(current)) {
+            setCurrent('')
+            setContent('')
+            setDirty(false)
+          }
+          setSelected([])
+          setStatus({ tone: 'ok', text: t('deleted') })
+          await refresh()
+        } catch (error) {
+          setStatus({ tone: 'error', text: error.message })
+        } finally {
+          setBusy(false)
+        }
+      }, [busy, current, refresh, selected, t])
 
       /** Deleting is recoverable: the Host sends the file to the recycle bin. */
       const remove = useCallback(async () => {
@@ -1049,7 +1177,7 @@ window.__ModuleLoader__.load({
             const list = await refresh()
             if (!alive) return
             const last = window.localStorage.getItem(LAST_KEY)
-            if (last && list.includes(last)) await openFile(last, true)
+            if (last && list.some((post) => post.path === last)) await openFile(last, true)
           } catch (error) {
             if (alive) setStatus({ tone: 'error', text: error.message })
           }
@@ -1143,6 +1271,15 @@ window.__ModuleLoader__.load({
         setDirty(true)
       }
 
+      /** One suggestion chip appends its tag to the field. */
+      function addTag(tag) {
+        const next = splitTags(tagText)
+        if (next.includes(tag)) return
+        next.push(tag)
+        setTagText(next.join(', '))
+        setField('tags', `tags:\n${next.map((item) => `  - ${bdString(item)}`).join('\n')}`)
+      }
+
       /** Replace the whole body from its source lines, keeping the front matter. */
       function toggleList() {
         setListOpen((open) => {
@@ -1160,6 +1297,18 @@ window.__ModuleLoader__.load({
       const front = split.front
 
       const statusText = status.text || (dirty ? t('unsaved') : '')
+      // The filter only narrows the sidebar; the file list itself is already
+      // ordered by modification time on the Host.
+      const needle = query.trim().toLowerCase()
+      const visiblePosts = needle
+        ? posts.filter((post) => post.name.toLowerCase().includes(needle))
+        : posts
+
+      function toggleSelected(path) {
+        setSelected((list) =>
+          list.includes(path) ? list.filter((item) => item !== path) : [...list, path],
+        )
+      }
       const children = [
         h(
           'header',
@@ -1211,6 +1360,9 @@ window.__ModuleLoader__.load({
                 statusText,
               )
             : null,
+          current
+            ? h('span', { className: 'bd-head__count' }, `${content.length} ${t('chars')}`)
+            : null,
           h('input', {
             className: 'bd-input',
             value: newName,
@@ -1243,7 +1395,7 @@ window.__ModuleLoader__.load({
             {
               className: 'bd-btn',
               disabled: busy || publishing || !current,
-              onClick: publish,
+              onClick: openPublish,
             },
             publishing ? t('publishing') : t('publish'),
           ),
@@ -1258,19 +1410,51 @@ window.__ModuleLoader__.load({
             ? h(
                 'nav',
                 { className: 'bd-list', 'aria-label': t('files') },
-                posts.length === 0
-                  ? h('p', { className: 'bd-empty' }, t('empty'))
-                  : posts.map((post) =>
-                      h(
+                h(
+                  'div',
+                  { className: 'bd-list__tools' },
+                  h('input', {
+                    className: 'bd-input bd-input--filter',
+                    value: query,
+                    placeholder: t('filterPlaceholder'),
+                    'aria-label': t('filterPlaceholder'),
+                    onChange: (event) => setQuery(event.target.value),
+                  }),
+                  selected.length > 0
+                    ? h(
                         'button',
+                        { className: 'bd-btn bd-btn--danger', onClick: removeSelected },
+                        `${t('delete')} ${selected.length}`,
+                      )
+                    : null,
+                ),
+                visiblePosts.length === 0
+                  ? h('p', { className: 'bd-empty' }, posts.length === 0 ? t('empty') : t('noMatch'))
+                  : visiblePosts.map((post) =>
+                      h(
+                        'div',
                         {
-                          key: post,
-                          type: 'button',
-                          title: post,
-                          className: `bd-file${post === current ? ' is-active' : ''}`,
-                          onClick: () => openFile(post),
+                          key: post.path,
+                          className: `bd-item${post.path === current ? ' is-active' : ''}`,
                         },
-                        displayName(post),
+                        h('input', {
+                          type: 'checkbox',
+                          className: 'bd-item__check',
+                          checked: selected.includes(post.path),
+                          'aria-label': post.path,
+                          onChange: () => toggleSelected(post.path),
+                        }),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'bd-file',
+                            title: post.path,
+                            onClick: () => openFile(post.path),
+                          },
+                          post.name,
+                          post.draft ? h('span', { className: 'bd-draft' }, t('draftBadge')) : null,
+                        ),
                       ),
                     ),
               )
@@ -1371,6 +1555,7 @@ window.__ModuleLoader__.load({
                           h('span', { className: 'bd-form__label' }, t('fieldCategory')),
                           h('input', {
                             className: 'bd-input',
+                            list: 'bd-categories',
                             readOnly: !pinned,
                             value: bdScalar(front, 'category'),
                             onChange: (event) =>
@@ -1463,6 +1648,31 @@ window.__ModuleLoader__.load({
                             },
                           }),
                         ),
+                        tagsUsed.length > 0
+                          ? h(
+                              'div',
+                              { className: 'bd-form__chips' },
+                              tagsUsed.slice(0, 16).map((tag) =>
+                                h(
+                                  'button',
+                                  {
+                                    key: tag,
+                                    type: 'button',
+                                    className: 'bd-chip',
+                                    onClick: () => addTag(tag),
+                                  },
+                                  tag,
+                                ),
+                              ),
+                            )
+                          : null,
+                        h(
+                          'datalist',
+                          { id: 'bd-categories' },
+                          categoriesUsed.map((category) =>
+                            h('option', { key: category, value: category }),
+                          ),
+                        ),
                         h(
                           'div',
                           { className: 'bd-form__foot' },
@@ -1532,6 +1742,69 @@ window.__ModuleLoader__.load({
           ),
         ),
       )
+
+      if (pending) {
+        children.push(
+          h(
+            'div',
+            { className: 'bd-out' },
+            h(
+              'div',
+              { className: 'bd-out__head' },
+              h('span', null, t('pendingTitle')),
+              h(
+                'button',
+                {
+                  className: 'bd-out__close',
+                  'aria-label': t('close'),
+                  onClick: () => setPending(null),
+                },
+                '×',
+              ),
+            ),
+            h(
+              'pre',
+              { className: 'bd-out__log' },
+              pending.changed.length === 0
+                ? t('pendingEmpty')
+                : pending.changed
+                    .map((item) => `${String(item.status).padEnd(2)} ${item.path}`)
+                    .join('\n'),
+            ),
+            pending.commits.length > 0
+              ? h(
+                  'div',
+                  { className: 'bd-out__history' },
+                  h('span', { className: 'bd-out__history-title' }, t('historyTitle')),
+                  pending.commits.map((commit) =>
+                    h(
+                      'span',
+                      { key: commit.sha, className: 'bd-out__commit', title: commit.sha },
+                      commit.subject,
+                    ),
+                  ),
+                )
+              : null,
+            h(
+              'div',
+              { className: 'bd-out__actions' },
+              h('button', { className: 'bd-btn', onClick: () => setPending(null) }, t('cancel')),
+              h(
+                'button',
+                {
+                  className: 'bd-btn bd-btn--primary',
+                  disabled: publishing,
+                  onClick: () => {
+                    setPending(null)
+                    runPublish()
+                  },
+                },
+                t('confirmPublish'),
+              ),
+            ),
+          ),
+        )
+      }
 
       if (publishResult) {
         const urls = Array.isArray(publishResult.urls) ? publishResult.urls : []
