@@ -9,10 +9,11 @@
  * outside the posts tree, and only `.md` files are visible or writable.
  */
 import fs from 'node:fs/promises'
-import { statSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
+import os from 'node:os'
 import path from 'node:path'
 
 export const name = 'blog-desk'
@@ -24,6 +25,8 @@ const DEFAULT_REPO_ROOT = 'C:\\Blog'
 const POSTS_SUBPATH = ['src', 'content', 'posts']
 /** Same cap for one request body and for one saved file. */
 const MAX_BODY_BYTES = 4 * 1024 * 1024
+/** Where a root chosen from the page is remembered. */
+const SETTINGS_FILE = 'blog-desk.json'
 /** One command may run this long before it is killed. */
 const STAGE_TIMEOUT_MS = 5 * 60 * 1000
 /** How much command output is kept; the tail is what carries the error. */
@@ -50,23 +53,57 @@ const AI_SYSTEM_PROMPT = [
   '只依据给出的正文概括，不要编造正文里没有的内容。',
 ].join('')
 
+/** Where the page's chosen root is remembered, per profile. */
+function settingsPath() {
+  const dir = process.env.DSH_PROFILE_DIR
+    ? path.join(process.env.DSH_PROFILE_DIR, 'data')
+    : path.join(os.homedir(), '.dsh')
+  return path.join(dir, SETTINGS_FILE)
+}
+
+function readPersistedRoot() {
+  try {
+    const value = JSON.parse(readFileSync(settingsPath(), 'utf8'))
+    return typeof value.root === 'string' ? value.root : ''
+  } catch {
+    return ''
+  }
+}
+
+function persistRoot(root) {
+  const file = settingsPath()
+  mkdirSync(path.dirname(file), { recursive: true })
+  const temp = `${file}.tmp`
+  writeFileSync(temp, JSON.stringify({ root }, null, 2), 'utf8')
+  renameSync(temp, file)
+}
+
+/** A blog root is a directory whose `src/content/posts` already exists. */
+function resolveBlogRoot(value) {
+  if (typeof value !== 'string' || !value.trim()) return null
+  const root = path.resolve(value.trim())
+  const postsRoot = path.join(root, ...POSTS_SUBPATH)
+  try {
+    if (!statSync(postsRoot).isDirectory()) return null
+  } catch {
+    return null
+  }
+  return { root, postsRoot }
+}
+
 export function apply(ctx, config) {
   const webServer = ctx.get('webServer')
   // A non-web profile has no server; the loader entry still counts as activated.
   if (!webServer) return
 
-  const repoRoot = path.resolve(String((config && config.repoRoot) || DEFAULT_REPO_ROOT))
-  const postsRoot = path.join(repoRoot, ...POSTS_SUBPATH)
-
-  let present = null
-  try {
-    present = statSync(postsRoot)
-  } catch {
-    present = null
-  }
-  if (!present || !present.isDirectory()) {
+  const configuredRoot = String((config && config.repoRoot) || DEFAULT_REPO_ROOT)
+  const configured = resolveBlogRoot(configuredRoot)
+  // A root chosen in the page wins over the configuration; both must already
+  // look like a blog checkout, so a stale saved path falls back to the config.
+  let current = resolveBlogRoot(readPersistedRoot()) || configured
+  if (!current) {
     throw new Error(
-      `blog-desk：文章目录不存在：${postsRoot}。请在 cordis.patch.yml 的 config.repoRoot 写正确的博客仓库根。`,
+      `blog-desk：文章目录不存在：${path.join(path.resolve(configuredRoot), ...POSTS_SUBPATH)}。请在 cordis.patch.yml 的 config.repoRoot 写正确的博客仓库根。`,
     )
   }
 
@@ -77,7 +114,7 @@ export function apply(ctx, config) {
     if (publishing) throw httpError(409, '已有发布在进行')
     publishing = true
     try {
-      return await handlePublish(req, repoRoot)
+      return await handlePublish(req, current.root)
     } finally {
       publishing = false
     }
@@ -120,12 +157,12 @@ export function apply(ctx, config) {
     {
       kind: 'exact',
       path: '/blog-desk/posts',
-      handler: (req, res) => run(res, () => listPosts(postsRoot, repoRoot)),
+      handler: (req, res) => run(res, () => listPosts(current.postsRoot, current.root)),
     },
     {
       kind: 'exact',
       path: '/blog-desk/file',
-      handler: (req, res) => run(res, () => handleFile(req, postsRoot)),
+      handler: (req, res) => run(res, () => handleFile(req, current.postsRoot)),
     },
     {
       kind: 'exact',
@@ -135,12 +172,22 @@ export function apply(ctx, config) {
     {
       kind: 'exact',
       path: '/blog-desk/frontmatter',
-      handler: (req, res) => run(res, () => handleFrontmatter(req, postsRoot, aiDeps)),
+      handler: (req, res) => run(res, () => handleFrontmatter(req, current.postsRoot, aiDeps)),
     },
     {
       kind: 'exact',
       path: '/blog-desk/rename',
-      handler: (req, res) => run(res, () => handleRename(req, postsRoot)),
+      handler: (req, res) => run(res, () => handleRename(req, current.postsRoot)),
+    },
+    {
+      kind: 'exact',
+      path: '/blog-desk/root',
+      handler: (req, res) =>
+        run(res, () =>
+          handleRoot(req, (next) => {
+            current = next
+          }),
+        ),
     },
     {
       kind: 'exact',
@@ -694,7 +741,35 @@ function stripAnsi(text) {
 async function listPosts(postsRoot, repoRoot) {
   const posts = (await walk(postsRoot)).map((abs) => toRelative(postsRoot, abs))
   posts.sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
-  return { root: postsRoot, siteTitle: await readSiteTitle(repoRoot), posts }
+  return { root: postsRoot, siteRoot: repoRoot, siteTitle: await readSiteTitle(repoRoot), posts }
+}
+
+/**
+ * Adopt a blog root chosen in the page: it must already contain the posts
+ * directory, then it replaces the configured root for every later request.
+ */
+async function handleRoot(req, applyRoot) {
+  const method = String(req.method || 'GET').toUpperCase()
+  if (method !== 'POST') throw httpError(405, '不支持的方法')
+  assertSameOrigin(req)
+  assertJson(req)
+
+  let payload
+  try {
+    payload = JSON.parse(await readBody(req))
+  } catch (error) {
+    if (error && error.status) throw error
+    throw httpError(400, '请求体必须是 JSON')
+  }
+  if (!payload || typeof payload.root !== 'string') throw httpError(400, '缺少根目录')
+
+  const next = resolveBlogRoot(payload.root)
+  if (!next) {
+    throw httpError(400, `不是博客仓库根（缺少 ${POSTS_SUBPATH.join('/')}）：${payload.root}`)
+  }
+  persistRoot(next.root)
+  applyRoot(next)
+  return listPosts(next.postsRoot, next.root)
 }
 
 /**

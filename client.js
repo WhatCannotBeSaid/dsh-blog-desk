@@ -61,6 +61,8 @@ window.__ModuleLoader__.load({
         sourceView: '源码',
         model: '模型',
         modelDefault: '默认模型',
+        chooseRoot: '选择博客根目录',
+        rootChanged: '已切换博客根目录',
         fillFirst: '先点「补全 YAML」补出 front matter，再用表单编辑',
         fileName: '文件名',
         renamed: '已重命名',
@@ -102,6 +104,8 @@ window.__ModuleLoader__.load({
         sourceView: 'Source',
         model: 'Model',
         modelDefault: 'Default model',
+        chooseRoot: 'Choose the blog root',
+        rootChanged: 'Blog root changed',
         fillFirst: 'Fill YAML first to get front matter, then use the form',
         fileName: 'File name',
         renamed: 'Renamed',
@@ -136,15 +140,28 @@ window.__ModuleLoader__.load({
   padding: 10px 14px;
   border-bottom: 1px solid var(--dsw-alias-border-l1);
 }
-.bd-head__title { font-weight: 600; }
-.bd-head__root {
-  min-width: 0;
-  flex: 1 1 auto;
-  color: var(--dsw-alias-label-secondary);
+.bd-head__title {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bd-head__title:hover { color: var(--dsw-alias-brand-primary); }
+.bd-head__title--edit {
+  width: 240px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-brand-primary);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-mono);
   font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  outline: none;
 }
 .bd-input {
   width: 220px;
@@ -556,9 +573,9 @@ window.__ModuleLoader__.load({
       return data
     }
 
-    function Desk({ t }) {
+    function Desk({ t, uiWorkspace }) {
       const [posts, setPosts] = useState([])
-      const [root, setRoot] = useState('')
+      const [siteRoot, setSiteRoot] = useState('')
       const [current, setCurrent] = useState('')
       const [content, setContent] = useState('')
       const [dirty, setDirty] = useState(false)
@@ -584,6 +601,8 @@ window.__ModuleLoader__.load({
       const [modelKeyValue, setModelKeyValue] = useState('')
       // The blog's own name, read from the repository config.
       const [siteTitle, setSiteTitle] = useState('')
+      // Non-null while a root path is typed by hand (native picker unavailable).
+      const [rootEdit, setRootEdit] = useState(null)
       const editorRef = useRef(null)
       const logRef = useRef(null)
       const metaRef = useRef(null)
@@ -602,7 +621,7 @@ window.__ModuleLoader__.load({
       const refresh = useCallback(async () => {
         const data = await api(`${API}/posts`)
         setPosts(data.posts)
-        setRoot(data.root)
+        setSiteRoot(data.siteRoot || '')
         if (data.siteTitle) setSiteTitle(data.siteTitle)
         return data.posts
       }, [])
@@ -732,6 +751,49 @@ window.__ModuleLoader__.load({
           setBusy(false)
         }
       }, [current, dirty, nameText, refresh, save, t])
+
+      /** Adopt a new blog root; every later request uses it. */
+      async function saveRoot(value) {
+        const root = String(value || '').trim()
+        if (!root) {
+          setRootEdit(null)
+          return
+        }
+        try {
+          setBusy(true)
+          const data = await api(`${API}/root`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ root }),
+          })
+          setRootEdit(null)
+          setSiteRoot(data.siteRoot || root)
+          setSiteTitle(data.siteTitle || '')
+          setPosts(data.posts)
+          setCurrent('')
+          setContent('')
+          setDirty(false)
+          setStatus({ tone: 'ok', text: t('rootChanged') })
+        } catch (error) {
+          setStatus({ tone: 'error', text: error.message })
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      /** Native chooser first; typing the path is the fallback. */
+      async function chooseRoot() {
+        if (uiWorkspace && typeof uiWorkspace.pickDirectory === 'function') {
+          try {
+            const picked = await uiWorkspace.pickDirectory()
+            if (picked) await saveRoot(picked)
+            return
+          } catch {
+            /* no chooser in this composition: fall through to typing */
+          }
+        }
+        setRootEdit(siteRoot)
+      }
 
       const publish = useCallback(async () => {
         if (!current || publishing || lockRef.current) return
@@ -919,8 +981,33 @@ window.__ModuleLoader__.load({
             },
             listOpen ? '⟨' : '⟩',
           ),
-          h('span', { className: 'bd-head__title' }, siteTitle || t('title')),
-          h('span', { className: 'bd-head__root', title: root }, root),
+          rootEdit !== null
+            ? h('input', {
+                className: 'bd-head__title bd-head__title--edit',
+                autoFocus: true,
+                value: rootEdit,
+                'aria-label': t('chooseRoot'),
+                onChange: (event) => setRootEdit(event.target.value),
+                onKeyDown: (event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    saveRoot(rootEdit)
+                  } else if (event.key === 'Escape') {
+                    event.preventDefault()
+                    setRootEdit(null)
+                  }
+                },
+              })
+            : h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'bd-head__title',
+                  title: t('chooseRoot'),
+                  onClick: chooseRoot,
+                },
+                siteTitle || t('title'),
+              ),
           h('input', {
             className: 'bd-input',
             value: newName,
@@ -1377,7 +1464,7 @@ window.__ModuleLoader__.load({
           { name: 'sidebar.panellist', id: PANEL_ID, order: 20, label: () => t('nav'), locale: NS },
           makeIcon(openPanel),
         )
-        claim({ name: 'main', key: PANEL_ID }, () => h(Desk, { t }))
+        claim({ name: 'main', key: PANEL_ID }, () => h(Desk, { t, uiWorkspace: ctx.get('uiWorkspace') }))
 
         ctx.effect(
           () => () => {

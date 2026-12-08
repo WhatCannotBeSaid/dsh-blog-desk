@@ -47,7 +47,11 @@ publish button runs the repository's own `check-posts` first and only then
 on hover and pins when clicked; one button flips between that panel view and the
 raw file. The file name is the source of
 truth: renaming the file rewrites `title`, and saving keeps the two equal. The
-panel covers the theme's whole front matter schema. A list toggle folds the
+panel covers the theme's whole front matter schema. Clicking the blog's name opens
+the native folder chooser (Electron on the desktop app, the Host chooser on Web)
+and adopts the picked root, checking `<root>/src/content/posts` first; the choice
+is remembered per profile, and a missing chooser falls back to typing the path.
+A list toggle folds the
 left column away. A `.pages.yml` is not consumed yet. Editing is plain text with
 monospace styling — no rendered preview, because a live preview of an UnoCSS theme
 is not trustworthy outside a real build.
@@ -107,6 +111,8 @@ bundle patch 默认 `repoRoot: 'C:\Blog'`。要换仓库，改 `blog-desk` 这�
 通过后才跑 `publish-post`；失败时把命令的完整输出贴回面板。
 front matter 收在悬停面板里，点一下固定；一个按钮在「表单 / 源码」间切换。
 文件名是唯一来源：改名会重写 `title`，保存时两者保持一致。面板覆盖主题的全部 front matter 字段。
+点站点名会打开原生目录选择器（桌面走 Electron，Web 走宿主选择器），选中的根目录先校验
+`<root>/src/content/posts`，按 profile 记住；没有选择器时退回手输路径。
 列表可折叠。暂不读取 `.pages.yml`。
 编辑是等宽纯文本，没有实时渲染预览——UnoCSS 主题的实时预览在 `astro dev` 下不可信。
 
