@@ -150,6 +150,13 @@ preset[16] = {
 preset[17] = 'p\u0001m'
 presetIndex = 0
 registered.main()
+
+// A post without front matter still shows the panel: filling stays the one
+// entry point, with no separate hint row.
+preset[3] = '# 只有正文\n'
+preset[14] = true
+presetIndex = 0
+registered.main()
 console.log('page render OK')
 
 // The form's front matter helpers are pure functions; exercise the shipped
@@ -207,7 +214,11 @@ if (!tagged.includes('published: 2026-10-22')) throw new Error('field after tags
 
 const appended = bdWriteField('---\ndraft: true\n---\n\n正文', 'title', 'title: "x"')
 eq('append keeps existing lines', appended.startsWith('---\ndraft: true\ntitle: "x"\n---'), true)
-eq('no front matter untouched', bdWriteField('只有正文', 'title', 'title: "x"'), '只有正文')
+eq(
+  'no front matter gains one',
+  bdWriteField('只有正文', 'title', 'title: "x"'),
+  '---\ntitle: "x"\n---\n\n只有正文',
+)
 
 // The form view hides the front matter behind a rebuild; the body must survive.
 const roundTrip = bdSplit(doc)

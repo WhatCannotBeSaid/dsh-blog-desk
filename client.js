@@ -62,7 +62,6 @@ window.__ModuleLoader__.load({
         modelDefault: '默认模型',
         chooseRoot: '选择博客根目录',
         rootChanged: '已切换博客根目录',
-        fillFirst: '先点「补全 YAML」补出 front matter，再用表单编辑',
         fileName: '文件名',
         renamed: '已重命名',
         close: '关闭',
@@ -104,7 +103,6 @@ window.__ModuleLoader__.load({
         modelDefault: 'Default model',
         chooseRoot: 'Choose the blog root',
         rootChanged: 'Blog root changed',
-        fillFirst: 'Fill YAML first to get front matter, then use the form',
         fileName: 'File name',
         renamed: 'Renamed',
         close: 'Close',
@@ -253,20 +251,6 @@ window.__ModuleLoader__.load({
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
 }
 .bd-form:not(.is-pinned) .bd-input { opacity: 0.65; }
-.bd-form--hint {
-  position: static;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 16px 8px;
-  border: 0;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-}
 .bd-form__foot {
   grid-column: 1 / -1;
   display: flex;
@@ -528,15 +512,17 @@ window.__ModuleLoader__.load({
     /**
      * Replace one top-level key's block in the existing front matter, or append
      * it. Lines of other keys are kept as they are; a file without front matter
-     * is left alone (the fill button creates one).
+     * gains one on the first edit.
      */
     function bdWriteField(content, key, yaml) {
       const { front, body, bom } = bdSplit(content)
-      if (front === null) return content
+      const block = yaml.split('\n')
+      if (front === null) {
+        return `${bom}---\n${block.join('\n')}\n---\n\n${body}`
+      }
       const lines = front.split('\n')
       const keyRe = new RegExp(`^${key}[ \\t]*:`)
       const start = lines.findIndex((line) => keyRe.test(line))
-      const block = yaml.split('\n')
       if (start === -1) {
         return `${bom}---\n${front ? `${front}\n` : ''}${block.join('\n')}\n---\n${body}`
       }
@@ -1110,7 +1096,7 @@ window.__ModuleLoader__.load({
                       onBlur: () => commitRename(),
                     }),
                   ),
-                  current && view === 'form' && front !== null && (pinned || hovering)
+                  current && view === 'form' && (pinned || hovering)
                     ? h(
                         'div',
                         {
@@ -1311,14 +1297,6 @@ window.__ModuleLoader__.load({
                         ),
                       )
                     : null,
-                )
-              : null,
-            current && view === 'form' && front === null
-              ? h(
-                  'div',
-                  { className: 'bd-form bd-form--hint' },
-                  h('span', null, t('fillFirst')),
-                  h('button', { className: 'bd-btn', disabled: busy, onClick: fill }, t('fill')),
                 )
               : null,
             h('textarea', {
