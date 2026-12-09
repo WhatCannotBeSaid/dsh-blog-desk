@@ -22,6 +22,7 @@
       { "kind": "exact", "path": "/blog-desk/file" },
       { "kind": "exact", "path": "/blog-desk/publish" },
       { "kind": "exact", "path": "/blog-desk/frontmatter" },
+      { "kind": "exact", "path": "/blog-desk/polish" },
       { "kind": "exact", "path": "/blog-desk/rename" },
       { "kind": "exact", "path": "/blog-desk/delete" },
       { "kind": "exact", "path": "/blog-desk/models" },

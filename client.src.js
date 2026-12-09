@@ -61,6 +61,10 @@ window.__ModuleLoader__.load({
         fieldTags: '标签',
         more: '更多',
         less: '收起',
+        polish: '润色',
+        polishing: '润色中…',
+        polishConfirm: '润色会替换正文（front matter 不动），继续？',
+        polished: '已润色',
         fieldDraft: '草稿',
         liveView: '实时',
         sourceView: '源码',
@@ -115,6 +119,10 @@ window.__ModuleLoader__.load({
         fieldTags: 'Tags',
         more: 'More',
         less: 'Less',
+        polish: 'Polish',
+        polishing: 'Polishing…',
+        polishConfirm: 'Polishing replaces the body (front matter stays). Continue?',
+        polished: 'Polished',
         fieldDraft: 'Draft',
         liveView: 'Live',
         sourceView: 'Source',
@@ -813,6 +821,8 @@ window.__ModuleLoader__.load({
       const [pending, setPending] = useState(null)
       // Low-frequency front matter fields stay folded away.
       const [showMore, setShowMore] = useState(false)
+      // A polish call is streaming a whole article, so it outlives one tick.
+      const [polishing, setPolishing] = useState(false)
       const editorRef = useRef(null)
       const cmHostRef = useRef(null)
       const cmApi = useRef(null)
@@ -999,6 +1009,40 @@ window.__ModuleLoader__.load({
           setBusy(false)
         }
       }, [content, current, dirty, save, t])
+
+      /**
+       * Polish the body in place. The Host sends back the whole file, so the
+       * front matter stays byte-identical; the editor is the only writer and
+       * the change stays undoable.
+       */
+      const polish = useCallback(async () => {
+        if (!current || busy || polishing || lockRef.current) return
+        if (!window.confirm(t('polishConfirm'))) return
+        lockRef.current = true
+        setPolishing(true)
+        try {
+          const data = await api(`${API}/polish`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              path: current,
+              content: contentRef.current,
+              ...(parseModelKey(modelKeyValue) || {}),
+            }),
+          })
+          setContent(data.content)
+          setDirty(true)
+          setStatus({
+            tone: 'ok',
+            text: `${t('polished')} · ${data.before} → ${data.after} ${t('chars')}`,
+          })
+        } catch (error) {
+          setStatus({ tone: 'error', text: error.message })
+        } finally {
+          lockRef.current = false
+          setPolishing(false)
+        }
+      }, [busy, current, modelKeyValue, polishing, t])
 
       const commitRename = useCallback(async () => {
         if (!current || lockRef.current) return
@@ -1384,6 +1428,15 @@ window.__ModuleLoader__.load({
           ),
           h(
             'button',
+            {
+              className: 'bd-btn',
+              disabled: busy || polishing || !current,
+              onClick: polish,
+            },
+            polishing ? t('polishing') : t('polish'),
+          ),
+          h(
+            'button',
             { className: 'bd-btn', disabled: busy || !current, onClick: remove },
             t('delete'),
           ),
@@ -1559,7 +1612,7 @@ window.__ModuleLoader__.load({
                           ? h(
                               'div',
                               { className: 'bd-form__chips' },
-                              tagsUsed.slice(0, 16).map((tag) =>
+                              tagsUsed.map((tag) =>
                                 h(
                                   'button',
                                   {
@@ -1641,12 +1694,11 @@ window.__ModuleLoader__.load({
                                   className: 'bd-input',
                                   type: 'number',
                                   min: 0,
-                                  max: 99,
                                   readOnly: !pinned,
                                   value: bdScalar(front, 'pin'),
                                   onChange: (event) => {
                                     const value = event.target.value.trim()
-                                    if (/^\d{1,2}$/.test(value)) setField('pin', `pin: ${Number(value)}`)
+                                    if (/^\d+$/.test(value)) setField('pin', `pin: ${Number(value)}`)
                                   },
                                 }),
                               ),

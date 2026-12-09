@@ -25343,6 +25343,10 @@ ${indent}${next} ` };
           fieldTags: "\u6807\u7B7E",
           more: "\u66F4\u591A",
           less: "\u6536\u8D77",
+          polish: "\u6DA6\u8272",
+          polishing: "\u6DA6\u8272\u4E2D\u2026",
+          polishConfirm: "\u6DA6\u8272\u4F1A\u66FF\u6362\u6B63\u6587\uFF08front matter \u4E0D\u52A8\uFF09\uFF0C\u7EE7\u7EED\uFF1F",
+          polished: "\u5DF2\u6DA6\u8272",
           fieldDraft: "\u8349\u7A3F",
           liveView: "\u5B9E\u65F6",
           sourceView: "\u6E90\u7801",
@@ -25397,6 +25401,10 @@ ${indent}${next} ` };
           fieldTags: "Tags",
           more: "More",
           less: "Less",
+          polish: "Polish",
+          polishing: "Polishing\u2026",
+          polishConfirm: "Polishing replaces the body (front matter stays). Continue?",
+          polished: "Polished",
           fieldDraft: "Draft",
           liveView: "Live",
           sourceView: "Source",
@@ -26050,6 +26058,7 @@ ${body}`;
         const [query, setQuery] = useState("");
         const [pending, setPending] = useState(null);
         const [showMore, setShowMore] = useState(false);
+        const [polishing, setPolishing] = useState(false);
         const editorRef = useRef(null);
         const cmHostRef = useRef(null);
         const cmApi = useRef(null);
@@ -26203,6 +26212,34 @@ ${body}`;
             setBusy(false);
           }
         }, [content2, current, dirty, save, t2]);
+        const polish = useCallback(async () => {
+          if (!current || busy || polishing || lockRef.current) return;
+          if (!window.confirm(t2("polishConfirm"))) return;
+          lockRef.current = true;
+          setPolishing(true);
+          try {
+            const data2 = await api(`${API}/polish`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                path: current,
+                content: contentRef.current,
+                ...parseModelKey(modelKeyValue) || {}
+              })
+            });
+            setContent(data2.content);
+            setDirty(true);
+            setStatus({
+              tone: "ok",
+              text: `${t2("polished")} \xB7 ${data2.before} \u2192 ${data2.after} ${t2("chars")}`
+            });
+          } catch (error) {
+            setStatus({ tone: "error", text: error.message });
+          } finally {
+            lockRef.current = false;
+            setPolishing(false);
+          }
+        }, [busy, current, modelKeyValue, polishing, t2]);
         const commitRename = useCallback(async () => {
           if (!current || lockRef.current) return;
           const name2 = nameText.trim();
@@ -26541,6 +26578,15 @@ ${next.map((item) => `  - ${bdString(item)}`).join("\n")}`);
             ),
             h(
               "button",
+              {
+                className: "bd-btn",
+                disabled: busy || polishing || !current,
+                onClick: polish
+              },
+              polishing ? t2("polishing") : t2("polish")
+            ),
+            h(
+              "button",
               { className: "bd-btn", disabled: busy || !current, onClick: remove2 },
               t2("delete")
             ),
@@ -26705,7 +26751,7 @@ ${next.map((tag) => `  - ${bdString(tag)}`).join("\n")}` : "tags: []"
                   tagsUsed.length > 0 ? h(
                     "div",
                     { className: "bd-form__chips" },
-                    tagsUsed.slice(0, 16).map(
+                    tagsUsed.map(
                       (tag) => h(
                         "button",
                         {
@@ -26783,12 +26829,11 @@ ${next.map((tag) => `  - ${bdString(tag)}`).join("\n")}` : "tags: []"
                         className: "bd-input",
                         type: "number",
                         min: 0,
-                        max: 99,
                         readOnly: !pinned,
                         value: bdScalar(front, "pin"),
                         onChange: (event) => {
                           const value = event.target.value.trim();
-                          if (/^\d{1,2}$/.test(value)) setField("pin", `pin: ${Number(value)}`);
+                          if (/^\d+$/.test(value)) setField("pin", `pin: ${Number(value)}`);
                         }
                       })
                     ),

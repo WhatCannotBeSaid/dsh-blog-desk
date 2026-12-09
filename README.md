@@ -52,7 +52,12 @@ drafts, filters by name and supports deleting several posts at once. Publishing 
 a confirmation that lists the pending files and recent commits before the commit and
 push. Tags offer one-click chips and categories a datalist, both built from values
 already used in the blog; the header counts characters, Enter continues lists, and a
-post that already carries `updated` keeps that date current on save. The front matter is a form that peeks
+post that already carries `updated` keeps that date current on save. A **Polish** button
+sends the body to the same model with Humanizer-zh editing rules — facts, hedges and
+Markdown structure stay put, only real prose problems change — and leaves the front
+matter untouched; the edit stays undoable. Long articles are split at paragraph breaks
+(never inside a fence or a formula) and polished piece by piece, halving a piece again
+when the model cuts its answer short. The front matter is a form that peeks
 on hover and pins when clicked; one button flips between **Live** (CodeMirror 6 with
 Obsidian-style decorations: syntax marks are hidden and the text is styled, while the
 lines the cursor or selection touches show their raw source) and **Source** (plain

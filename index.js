@@ -19,26 +19,12 @@ import path from 'node:path'
 export const name = 'blog-desk'
 export const inject = ['webServer']
 
-/** Where the blog checkout lives when the patch says nothing. */
 /** Where the blog checkout lives unless the loader config overrides it. */
 const DEFAULT_REPO_ROOT = path.join(os.homedir(), 'Blog')
 /** Posts live here; the value is fixed by the Astro theme, not by config. */
 const POSTS_SUBPATH = ['src', 'content', 'posts']
-/** Same cap for one request body and for one saved file. */
-const MAX_BODY_BYTES = 4 * 1024 * 1024
 /** Where a root chosen from the page is remembered. */
 const SETTINGS_FILE = 'blog-desk.json'
-/** One command may run this long before it is killed. */
-const STAGE_TIMEOUT_MS = 5 * 60 * 1000
-/** How much command output is kept; the tail is what carries the error. */
-const MAX_OUTPUT_BYTES = 256 * 1024
-
-/** How much of the post body the model reads. */
-const AI_EXCERPT_CHARS = 4000
-/** One suggestion call may take this long. */
-const AI_TIMEOUT_MS = 60 * 1000
-/** Output cap; reasoning tokens count toward it, so leave room for the JSON. */
-const AI_MAX_TOKENS = 1500
 /**
  * One routing id for this plugin instance.
  *
@@ -53,6 +39,27 @@ const AI_SYSTEM_PROMPT = [
   'description（中文摘要，80～120 字，一段话）、tags（3～6 个短标签的字符串数组，不要带 #）。',
   '只依据给出的正文概括，不要编造正文里没有的内容。',
 ].join('')
+/** A heading or fence that disappears means the model dropped a section. */
+/**
+ * The Humanizer-zh rules, condensed for one call: keep every fact and hedge,
+ * keep the author's voice, fix only real prose problems, leave Markdown
+ * structure alone, and answer with the body and nothing else.
+ */
+const POLISH_SYSTEM_PROMPT = [
+  '你是中文文章编辑，按下面的规则润色用户给出的 Markdown 正文。',
+  '只输出润色后的正文本身：不要解释、不要前言后记、不要 ``` 围栏、不要复述规则。',
+  '',
+  '1. 保留全部信息与确定程度：不新增事实、数字、名字、日期、经历、引文、来源或结论；',
+  '   不把「可能」写成「确定」，不删否定、范围、条件、时间、归因，不改作者立场。',
+  '2. 保留作者的语域与第一人称口吻；随笔保留原有的态度、幽默与犹豫。',
+  '3. 只改确实存在的问题：空泛铺垫与起跑句、同义复读、格言式伪深度、硬凑三段式、',
+  '   装饰性拔高（「标志着」「彰显了」）、AI 高频空词、客服腔、套话收尾、',
+  '   「随着……的发展」式空背景、堆叠的「的」、「进行＋动词」、被动句堆叠。',
+  '4. 中文标点用全角；中文与英文、数字之间补空格。',
+  '5. Markdown 结构原样保留：标题层级与数量、列表顺序与条目、表格、代码块与行内代码、',
+  '   链接文本与地址、引用块、$…$ 与 $$…$$ 公式、图片。只改其中的散文文字。',
+  '6. 前文已经通顺的句子不要为了改而改；没有问题的段落可以原样返回。',
+].join('\n')
 
 /** Where the page's chosen root is remembered, per profile. */
 function settingsPath() {
@@ -147,7 +154,6 @@ export function apply(ctx, config) {
         return (llm.listProviders() || [])
           .map((item) => (typeof item === 'string' ? item : item.provider || item.name || ''))
           .filter(Boolean)
-          .slice(0, 8)
       } catch {
         return []
       }
@@ -174,6 +180,11 @@ export function apply(ctx, config) {
       kind: 'exact',
       path: '/blog-desk/frontmatter',
       handler: (req, res) => run(res, () => handleFrontmatter(req, current.postsRoot, aiDeps)),
+    },
+    {
+      kind: 'exact',
+      path: '/blog-desk/polish',
+      handler: (req, res) => run(res, () => handlePolish(req, current.postsRoot, aiDeps)),
     },
     {
       kind: 'exact',
@@ -431,6 +442,225 @@ async function handleFrontmatter(req, postsRoot, aiDeps) {
   return { path: toRelative(postsRoot, abs), added: uniq, content: next, ai }
 }
 
+/**
+ * Polish the prose of one post.
+ *
+ * Only the body is sent (the front matter is cut off first), and the front
+ * matter is spliced back untouched. Nothing is written here: the page applies
+ * the result to its own editor, so autosave stays the only writer and the edit
+ * stays undoable.
+ */
+async function handlePolish(req, postsRoot, aiDeps) {
+  const method = String(req.method || 'GET').toUpperCase()
+  if (method !== 'POST') throw httpError(405, '不支持的方法')
+  assertSameOrigin(req)
+  assertJson(req)
+
+  let payload
+  try {
+    payload = JSON.parse(await readBody(req))
+  } catch (error) {
+    if (error && error.status) throw error
+    throw httpError(400, '请求体必须是 JSON')
+  }
+  if (!payload || typeof payload.path !== 'string') throw httpError(400, '缺少文件路径')
+
+  let picked = null
+  if (typeof payload.provider === 'string' && typeof payload.model === 'string') {
+    const checker = aiDeps && typeof aiDeps.llm === 'function' ? aiDeps.llm() : null
+    if (!(await modelExists(checker, payload.provider, payload.model))) {
+      throw httpError(400, `模型不可用：${payload.provider} / ${payload.model}`)
+    }
+    picked = { provider: payload.provider, model: payload.model }
+  }
+
+  const abs = resolvePost(postsRoot, payload.path)
+  let content = typeof payload.content === 'string' ? payload.content : ''
+  if (!content) {
+    try {
+      content = await fs.readFile(abs, 'utf8')
+    } catch (error) {
+      if (error.code === 'ENOENT') throw httpError(404, `文件不存在：${payload.path}`)
+      throw error
+    }
+  }
+
+  const { front, body, bom } = splitFrontmatter(content)
+  const gap = /^\n*/.exec(body)[0]
+  const prose = body.slice(gap.length)
+  if (!prose.trim()) throw httpError(400, '正文为空，没有可润色的内容')
+
+  const polished = await polishChunks(aiDeps, prose, picked)
+  if (!polished) throw httpError(502, '模型没有返回文字')
+  const next =
+    front === null ? `${bom}${polished}` : `${bom}---\n${front}\n---\n${gap}${polished}`
+  return {
+    path: toRelative(postsRoot, abs),
+    content: next,
+    before: prose.length,
+    after: polished.length,
+  }
+}
+
+/** One polish call per segment; the article is split, never cut. */
+const POLISH_CHUNK_CHARS = 6000
+
+/**
+ * Polish the whole article in segments that fit one answer.
+ *
+ * The text is cut only at blank lines outside fences and math blocks, so the
+ * model never sees half a code block; the polished pieces are joined back with
+ * the paragraph break the cut consumed.
+ */
+async function polishChunks(aiDeps, prose, picked) {
+  const parts = []
+  for (const segment of polishSegments(prose, POLISH_CHUNK_CHARS)) {
+    parts.push(await polishSegment(aiDeps, segment, picked))
+  }
+  return parts.join('\n\n')
+}
+
+/** Cut at blank lines outside fences and math; every char lands in one segment. */
+function polishSegments(prose, target) {
+  const lines = prose.split('\n')
+  const cuts = [0]
+  let offset = 0
+  let fence = false
+  let math = false
+  let since = 0
+  for (const line of lines) {
+    offset += line.length + 1
+    if (/^\s*(?:```|~~~)/.test(line)) fence = !fence
+    if (/^\s*\$\$/.test(line)) math = !math
+    const blank = line.trim() === ''
+    if (blank && !fence && !math && offset - since >= target) {
+      // Cut before the blank line: the break itself becomes the join.
+      cuts.push(offset - line.length - 1)
+      since = offset
+    }
+  }
+  const segments = []
+  for (let index = 0; index < cuts.length; index += 1) {
+    const start = cuts[index]
+    const end = index + 1 < cuts.length ? cuts[index + 1] : prose.length
+    const text = prose.slice(start, end).replace(/^\n+/, '')
+    if (text.trim()) segments.push(text)
+  }
+  return segments
+}
+
+/** Polish one segment; a cut-off answer is retried on its two halves. */
+async function polishSegment(aiDeps, text, picked) {
+  const result = await polishText(aiDeps, text, picked)
+  const polished = stripFence(result.text)
+  if (!polished) throw new Error('模型没有返回文字')
+  if (result.finishKind !== 'length') return polished
+  const halves = splitInTwo(text)
+  if (!halves) {
+    throw new Error(
+      '润色输出被截断（finish=length），这一段没有可切分的边界，正文未改动',
+    )
+  }
+  const left = await polishSegment(aiDeps, halves.left, picked)
+  const right = await polishSegment(aiDeps, halves.right, picked)
+  return `${left}${halves.sep}${right}`
+}
+
+/**
+ * Cut one segment in two, closest to the middle.
+ *
+ * The join keeps the original break: a blank line rejoins as a paragraph
+ * break, a plain newline as a line break, and a mid-sentence cut glues the
+ * halves back with nothing.
+ */
+function splitInTwo(text) {
+  const lines = text.split('\n')
+  let offset = 0
+  let fence = false
+  let math = false
+  const blank = []
+  const lineStarts = []
+  for (const line of lines) {
+    const start = offset
+    offset += line.length + 1
+    if (/^\s*(?:```|~~~)/.test(line)) fence = !fence
+    if (/^\s*\$\$/.test(line)) math = !math
+    if (!fence && !math) {
+      if (line.trim() === '') blank.push(start)
+      else if (start > 0) lineStarts.push(start)
+    }
+  }
+  const middle = text.length / 2
+  const nearest = (positions) =>
+    positions.reduce((best, pos) => (Math.abs(pos - middle) < Math.abs(best - middle) ? pos : best))
+  const cutAt = (positions) => (positions.length > 0 ? nearest(positions) : -1)
+
+  let cut = cutAt(blank)
+  let sep = '\n\n'
+  if (cut <= 0) {
+    cut = cutAt(lineStarts)
+    sep = '\n'
+  }
+  if (cut <= 0 && !fence) {
+    // One long line: split after a sentence mark.
+    const marks = []
+    const re = /[。！？；]/g
+    let match
+    while ((match = re.exec(text)) !== null) marks.push(match.index + 1)
+    cut = cutAt(marks)
+    sep = ''
+  }
+  if (cut <= 0 || cut >= text.length) return null
+  const left = text.slice(0, cut).trimEnd()
+  const right = text.slice(cut).replace(/^\n+/, '')
+  return left && right ? { left, right, sep } : null
+}
+
+/** Stream one polish call and return the model's prose and why it stopped. */
+async function polishText(aiDeps, prose, picked) {
+  const llm = aiDeps && typeof aiDeps.llm === 'function' ? aiDeps.llm() : null
+  if (!llm || typeof llm.stream !== 'function') throw new Error('模型服务不可用')
+  const route = picked || (aiDeps && typeof aiDeps.route === 'function' ? aiDeps.route() : null)
+  if (!route) throw new Error('没有可用的默认模型')
+
+  let text = ''
+  let failure = null
+  let finishKind = ''
+  try {
+    const request = {
+      provider: route.provider,
+      model: route.model,
+      sessionId: AI_SESSION_ID,
+      system: POLISH_SYSTEM_PROMPT,
+      messages: [{ role: 'user', content: [{ type: 'text', text: prose }] }],
+    }
+    for await (const chunk of llm.stream(request)) {
+      if (!chunk) continue
+      if (chunk.type === 'text-delta') {
+        text += chunk.text || ''
+      } else if (chunk.type === 'finish') {
+        const end = chunk.reason && typeof chunk.reason === 'object' ? chunk.reason : chunk
+        finishKind = String(end.kind || '')
+        if (end.kind === 'error' || end.kind === 'aborted') {
+          failure = end.failure || { message: String(end.kind) }
+        }
+      }
+    }
+  } catch (error) {
+    throw new Error(error && error.message ? error.message : String(error))
+  }
+  if (failure) throw new Error(failure.message || '模型调用失败')
+  if (!text.trim()) throw new Error(`模型没有返回文字（finish=${finishKind || 'none'}）`)
+  return { text, finishKind }
+}
+
+/** Models sometimes wrap the answer in a fence even when told not to. */
+function stripFence(text) {
+  const trimmed = String(text).trim()
+  const fenced = /^```[A-Za-z0-9_-]*\n([\s\S]*?)\n```$/.exec(trimmed)
+  return (fenced ? fenced[1] : trimmed).trim()
+}
+
 /** Ask the configured model for a description and tags, and validate the reply. */
 async function suggestWithModel(io, input, picked) {
   const llm = io.llm()
@@ -438,8 +668,6 @@ async function suggestWithModel(io, input, picked) {
   const route = picked || io.route()
   if (!route) throw new Error('没有可用的默认模型')
 
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS)
   let text = ''
   let failure = null
   let finishKind = ''
@@ -461,14 +689,12 @@ async function suggestWithModel(io, input, picked) {
                 `当前分类：${input.category || '未填'}`,
                 '',
                 '正文：',
-                input.body.slice(0, AI_EXCERPT_CHARS),
+                input.body,
               ].join('\n'),
             },
           ],
         },
       ],
-      maxTokens: AI_MAX_TOKENS,
-      signal: controller.signal,
     }
     for await (const chunk of llm.stream(request)) {
       if (!chunk) continue
@@ -486,15 +712,13 @@ async function suggestWithModel(io, input, picked) {
     }
   } catch (error) {
     throw new Error(error && error.message ? error.message : String(error))
-  } finally {
-    clearTimeout(timer)
   }
 
   if (failure) throw new Error(failure.message || '模型调用失败')
   const idea = parseSuggestion(text)
   if (!idea) {
     throw new Error(
-      `模型没有返回可用的 JSON（finish=${finishKind || 'none'}，${text.length} 字）：${text.trim().slice(0, 80) || '（无内容）'}`,
+      `模型没有返回可用的 JSON（finish=${finishKind || 'none'}，${text.length} 字）：${text.trim() || '（无内容）'}`,
     )
   }
   return idea
@@ -555,16 +779,15 @@ function parseSuggestion(text) {
   }
   if (!value || typeof value !== 'object') return null
   const category = typeof value.category === 'string'
-    ? value.category.trim().replace(/["'#]/g, '').slice(0, 12)
+    ? value.category.trim().replace(/["'#]/g, '')
     : ''
-  const description = typeof value.description === 'string' ? value.description.trim().slice(0, 200) : ''
+  const description = typeof value.description === 'string' ? value.description.trim() : ''
   const tags = Array.isArray(value.tags)
     ? [...new Set(
         value.tags
           .filter((tag) => typeof tag === 'string')
           .map((tag) => tag.trim().replace(/^#+/, '').trim())
-          .filter(Boolean)
-          .slice(0, 8),
+          .filter(Boolean),
       )]
     : []
   if (!category && !description && tags.length === 0) return null
@@ -597,7 +820,7 @@ async function collectCategories(postsRoot) {
     const value = frontValue(text, 'category')
     if (value) seen.add(value)
   }
-  return [...seen].slice(0, 20)
+  return [...seen]
 }
 
 function frontValue(content, key) {
@@ -754,31 +977,16 @@ function runScript(repoRoot, script) {
     const child = spawn(`pnpm run ${script} 2>&1`, { cwd: repoRoot, shell: true, windowsHide: true })
     const decoder = new StringDecoder('utf8')
     let output = ''
-    let size = 0
     let done = false
-    let timedOut = false
-    let timer = null
 
     const settle = (ok) => {
       if (done) return
       done = true
-      clearTimeout(timer)
       resolve({ ok, output: stripAnsi(output) })
     }
 
-    // A timeout kills the whole process tree, then waits for `close` so the
-    // repository is not still busy when the route answers.
-    timer = setTimeout(() => {
-      timedOut = true
-      killTree(child)
-      setTimeout(() => settle(false), 10000)
-    }, STAGE_TIMEOUT_MS)
-
     child.stdout.on('data', (chunk) => {
-      if (size >= MAX_OUTPUT_BYTES) return
-      size += chunk.length
       output += decoder.write(chunk)
-      if (size >= MAX_OUTPUT_BYTES) output += '\n[blog-desk] 输出过长，已截断'
     })
     child.on('error', (error) => {
       output += `\n[blog-desk] 启动失败：${error.message}`
@@ -786,19 +994,9 @@ function runScript(repoRoot, script) {
     })
     child.on('close', (code) => {
       output += decoder.end()
-      if (timedOut) output += `\n[blog-desk] ${script} 超过 ${STAGE_TIMEOUT_MS / 60000} 分钟，已中止`
-      settle(!timedOut && code === 0)
+      settle(code === 0)
     })
   })
-}
-
-/** `shell: true` makes the child cmd.exe; killing only it leaves pnpm alive. */
-function killTree(child) {
-  if (process.platform === 'win32' && child.pid) {
-    spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true })
-    return
-  }
-  child.kill()
 }
 
 /** The online addresses the publish script prints, one per published post. */
@@ -989,7 +1187,6 @@ async function readPost(postsRoot, rel) {
 
 async function writePost(postsRoot, rel, content, createOnly) {
   const abs = resolvePost(postsRoot, rel)
-  if (Buffer.byteLength(content) > MAX_BODY_BYTES) throw httpError(413, '内容超过 4 MiB')
   if (createOnly) {
     let exists = true
     try {
@@ -1027,23 +1224,11 @@ function toRelative(postsRoot, abs) {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = []
-    let size = 0
-    let oversized = false
     req.on('data', (chunk) => {
-      if (oversized) return
-      size += chunk.length
-      if (size > MAX_BODY_BYTES) {
-        // Drain the rest instead of destroying the socket: a response sent
-        // before the body ends shows up in the browser as a failed fetch.
-        oversized = true
-        chunks.length = 0
-        return
-      }
       chunks.push(chunk)
     })
     req.on('end', () => {
-      if (oversized) reject(httpError(413, '请求体超过 4 MiB'))
-      else resolve(Buffer.concat(chunks).toString('utf8'))
+      resolve(Buffer.concat(chunks).toString('utf8'))
     })
     req.on('error', reject)
   })
