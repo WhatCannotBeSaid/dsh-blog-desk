@@ -26578,17 +26578,17 @@ ${next.map((item) => `  - ${bdString(item)}`).join("\n")}`);
             ),
             h(
               "button",
+              { className: "bd-btn", disabled: busy || !current, onClick: remove2 },
+              t2("delete")
+            ),
+            h(
+              "button",
               {
                 className: "bd-btn",
                 disabled: busy || polishing || !current,
                 onClick: polish
               },
               polishing ? t2("polishing") : t2("polish")
-            ),
-            h(
-              "button",
-              { className: "bd-btn", disabled: busy || !current, onClick: remove2 },
-              t2("delete")
             ),
             h(
               "button",

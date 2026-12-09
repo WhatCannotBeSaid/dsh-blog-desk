@@ -1428,17 +1428,17 @@ window.__ModuleLoader__.load({
           ),
           h(
             'button',
+            { className: 'bd-btn', disabled: busy || !current, onClick: remove },
+            t('delete'),
+          ),
+          h(
+            'button',
             {
               className: 'bd-btn',
               disabled: busy || polishing || !current,
               onClick: polish,
             },
             polishing ? t('polishing') : t('polish'),
-          ),
-          h(
-            'button',
-            { className: 'bd-btn', disabled: busy || !current, onClick: remove },
-            t('delete'),
           ),
           h(
             'button',
