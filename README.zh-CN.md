@@ -62,5 +62,5 @@ CodeMirror 与语言包全部内联。`pnpm check` 会先重建再跑验证门�
 
 ## 许可证
 
-MIT，见 `LICENSE`。内联的第三方代码（CodeMirror、Lezer 及其小型运行时依赖）列在 `THIRD-PARTY-NOTICES.md`；
+MITNC-1.0，见 `LICENSE`。内联的第三方代码（CodeMirror、Lezer 及其小型运行时依赖）列在 `THIRD-PARTY-NOTICES.md`；
 KaTeX 运行时从 CDN 加载，不在本仓库内分发。
