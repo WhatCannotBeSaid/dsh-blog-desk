@@ -95,6 +95,6 @@ scripts in the repository root — it accepts no command from the page.
 
 ## License
 
-MIT — see `LICENSE`. Bundled third-party code (CodeMirror, Lezer and their small
+MITNC-1.0 — see `LICENSE`. Bundled third-party code (CodeMirror, Lezer and their small
 runtime helpers) is listed in `THIRD-PARTY-NOTICES.md`; KaTeX is loaded from a CDN
 at runtime and is not redistributed here.
